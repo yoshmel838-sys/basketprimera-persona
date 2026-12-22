@@ -306,5 +306,101 @@ CD.data.rules = {
       bonus: { post: 7, interiorD: 7, defReb: 6, block: 6, strength: 5 }
     }
   ],
-  positions: ["PG", "SG", "SF", "PF", "C"]
+  positions: ["PG", "SG", "SF", "PF", "C"],
+
+  // Pack 2 (P2.1): 5 Arquetipos de Takeover elegibles
+  takeoverArchetypes: [
+    { id: "sharpshooter", name: "Tirador Élite", icon: "🎯", short: "Tiro", color: "#38bdf8", bonuses: { three: 9, mid: 8, offBall: 7 } },
+    { id: "slasher", name: "Finalizador", icon: "⚡", short: "Aro", color: "#f97316", bonuses: { dunk: 9, layup: 9, speed: 7, vertical: 6 } },
+    { id: "playmaker", name: "Director de Juego", icon: "🧠", short: "Pase", color: "#a78bfa", bonuses: { pass: 9, handle: 9, speed: 6, iq: 5 } },
+    { id: "lockdown", name: "Candado Perimetral", icon: "🔒", short: "Def.", color: "#2ec27e", bonuses: { perimeterD: 9, steal: 9, speed: 7, strength: 5 } },
+    { id: "rim_protector", name: "Protector de Aro", icon: "🛡️", short: "Aro D.", color: "#f5c518", bonuses: { interiorD: 9, block: 9, defReb: 8, strength: 6 } }
+  ],
+  getTakeoverArchetype: function (id) {
+    var list = this.takeoverArchetypes || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === id) return list[i];
+    }
+    return list[0] || { id: "sharpshooter", name: "Tirador Élite", icon: "🎯", short: "Tiro", color: "#38bdf8", bonuses: { three: 9, mid: 8, offBall: 7 } };
+  },
+  recommendTakeoverArchetype: function (player) {
+    if (!player || !player.attr) return "sharpshooter";
+    var a = player.attr;
+    var scores = {
+      sharpshooter: (a.three || 60) + (a.mid || 60) * 0.8 + (a.offBall || 60) * 0.5,
+      slasher: (a.dunk || 60) + (a.layup || 60) * 0.9 + (a.vertical || 60) * 0.4,
+      playmaker: (a.pass || 60) + (a.handle || 60) * 0.9 + (a.iq || 60) * 0.4,
+      lockdown: (a.perimeterD || 60) + (a.steal || 60) * 0.9 + (a.speed || 60) * 0.4,
+      rim_protector: (a.interiorD || 60) + (a.block || 60) * 0.9 + (a.defReb || 60) * 0.5
+    };
+    var bestId = "sharpshooter";
+    var bestVal = -1;
+    for (var k in scores) {
+      if (Object.prototype.hasOwnProperty.call(scores, k) && scores[k] > bestVal) {
+        bestVal = scores[k];
+        bestId = k;
+      }
+    }
+    return bestId;
+  },
+
+  // Pack 2 (P2.1): Tendencias personales de simulación (suma exacta = 100 enteros)
+  simTendencyPresets: [
+    { id: "balanced", name: "Equilibrado", values: { drive: 25, three: 25, mid: 20, post: 10, pass: 20, foul: 30, gamble: 30 } },
+    { id: "shooter", name: "Tirador Exterior", values: { drive: 12, three: 48, mid: 18, post: 5, pass: 17, foul: 25, gamble: 30 } },
+    { id: "playmaker", name: "Director / Pasador", values: { drive: 20, three: 20, mid: 15, post: 5, pass: 40, foul: 24, gamble: 34 } },
+    { id: "slasher", name: "Explosivo al Aro", values: { drive: 48, three: 14, mid: 14, post: 10, pass: 14, foul: 34, gamble: 38 } },
+    { id: "interior", name: "Dominio Interior", values: { drive: 26, three: 6, mid: 16, post: 40, pass: 12, foul: 42, gamble: 22 } }
+  ],
+  normalizeSimTendencies: function (raw) {
+    var keys = ["drive", "three", "mid", "post", "pass"];
+    var def = { drive: 25, three: 25, mid: 20, post: 10, pass: 20, foul: 30, gamble: 30 };
+    var src = (raw && typeof raw === "object") ? raw : def;
+    var clamped = {};
+    var sum = 0;
+    var i, k, v;
+    for (i = 0; i < keys.length; i++) {
+      k = keys[i];
+      v = Number(src[k]);
+      if (!Number.isFinite(v)) v = def[k];
+      if (v < 5) v = 5;
+      if (v > 85) v = 85;
+      clamped[k] = v;
+      sum += v;
+    }
+    var floors = {};
+    var rems = [];
+    var floorSum = 0;
+    for (i = 0; i < keys.length; i++) {
+      k = keys[i];
+      var exact = (clamped[k] / sum) * 100;
+      var fl = Math.floor(exact);
+      floors[k] = fl;
+      floorSum += fl;
+      rems.push({ key: k, rem: exact - fl, raw: clamped[k] });
+    }
+    rems.sort(function (a, b) {
+      if (Math.abs(b.rem - a.rem) > 1e-9) return b.rem - a.rem;
+      return b.raw - a.raw;
+    });
+    var leftover = 100 - floorSum;
+    for (i = 0; i < leftover; i++) {
+      floors[rems[i % rems.length].key] += 1;
+    }
+    var foul = Number(src.foul);
+    if (!Number.isFinite(foul)) foul = 30;
+    foul = Math.round(Math.max(10, Math.min(80, foul)));
+    var gamble = Number(src.gamble);
+    if (!Number.isFinite(gamble)) gamble = 30;
+    gamble = Math.round(Math.max(10, Math.min(80, gamble)));
+    return {
+      drive: floors.drive,
+      three: floors.three,
+      mid: floors.mid,
+      post: floors.post,
+      pass: floors.pass,
+      foul: foul,
+      gamble: gamble
+    };
+  }
 };

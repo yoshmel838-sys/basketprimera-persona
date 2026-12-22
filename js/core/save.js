@@ -2,7 +2,9 @@ window.CD = window.CD || {};
 
 CD.save = (function () {
   var PREFIX = "court_destiny_slot_";
-  var VERSION = 5;
+  var BACKUP_KEY = "court_destiny_backup_last";
+  var MAX_IMPORT_BYTES = 4 * 1024 * 1024;
+  var VERSION = 12;
 
   function key(slot) {
     return PREFIX + slot;
@@ -81,7 +83,18 @@ CD.save = (function () {
       autoSubUser: !!inSettings.autoSubUser,
       matchView: inSettings.matchView === "3d" ? "3d" : "tactical",
       soundEnabled: inSettings.soundEnabled !== false,
-      tutorialSeen: !!inSettings.tutorialSeen
+      sfxEnabled: inSettings.sfxEnabled !== false,
+      sfxVolume: Math.max(0, Math.min(1, Number.isFinite(Number(inSettings.sfxVolume)) ? Number(inSettings.sfxVolume) : 0.6)),
+      crowdEnabled: inSettings.crowdEnabled !== false,
+      hapticsEnabled: inSettings.hapticsEnabled !== false,
+      colorblindMode: !!inSettings.colorblindMode,
+      timingLabels: inSettings.timingLabels !== false,
+      textScale: inSettings.textScale === "large" ? "large" : "normal",
+      tutorialSeen: !!inSettings.tutorialSeen,
+      onboardingDone: inSettings.onboardingDone !== undefined ? !!inSettings.onboardingDone : !!inSettings.tutorialSeen,
+      courtTheme: ["classic_wood", "light_maple", "neon_night", "street_asphalt", "cup_gold"].indexOf(inSettings.courtTheme) >= 0 ? inSettings.courtTheme : "classic_wood",
+      coachMode: !!inSettings.coachMode,
+      uiTheme: ["arena_dark", "hardwood_warm", "midnight_neon", "high_contrast"].indexOf(inSettings.uiTheme) >= 0 ? inSettings.uiTheme : "arena_dark"
     };
 
     // Preservar íntegramente overrides.players, customPlayers e insignias
@@ -159,6 +172,72 @@ CD.save = (function () {
         entries: []
       });
 
+      // v6 -> v7 (Pack 2): rivalidades, arquetipo de Takeover y tendencias de simulación normalizadas
+      c.rivalries = ensureObject(c.rivalries, {});
+      var validArch = (CD.data && CD.data.rules && CD.data.rules.takeoverArchetypes)
+        ? CD.data.rules.takeoverArchetypes.map(function (a) { return a.id; })
+        : ["sharpshooter", "slasher", "playmaker", "lockdown", "rim_protector"];
+      if (!c.takeoverArchetype || validArch.indexOf(c.takeoverArchetype) < 0) {
+        c.takeoverArchetype = "sharpshooter";
+      }
+      c.simTendencies = (CD.data && CD.data.rules && CD.data.rules.normalizeSimTendencies)
+        ? CD.data.rules.normalizeSimTendencies(c.simTendencies)
+        : ensureObject(c.simTendencies, { drive: 25, three: 25, mid: 20, post: 10, pass: 20, foul: 30, gamble: 30 });
+
+      // v7 -> v8 (Pack 3): tamaño de liga, historial compacto, HOF, camisetas retiradas y contrato anual
+      if (c.leagueSize !== 4 && c.leagueSize !== 12 && c.leagueSize !== 30) {
+        c.leagueSize = (data.season && data.season.standings && Object.keys(data.season.standings).length <= 4) ? 4 : 30;
+      }
+      c.leagueHistory = ensureArray(c.leagueHistory);
+      c.hallOfFame = ensureArray(c.hallOfFame);
+      c.teamRetiredJerseys = ensureObject(c.teamRetiredJerseys, {});
+      c.retirementPrompt = !!c.retirementPrompt;
+      c.yearsPro = Number.isFinite(Number(c.yearsPro)) ? Math.max(0, Math.floor(Number(c.yearsPro))) : 0;
+      c.salaryAnnual = Number.isFinite(Number(c.salaryAnnual)) && Number(c.salaryAnnual) > 0 ? Math.round(Number(c.salaryAnnual)) : 3000000;
+      c.contractYearsLeft = Number.isFinite(Number(c.contractYearsLeft)) ? Math.max(0, Math.floor(Number(c.contractYearsLeft))) : 2;
+
+      // v8 -> v9 (Pack 4): All-Star, ganancias acumuladas, estadísticas vitalicias, logros y récords
+      c.allStarSeasons = clampInt(c.allStarSeasons, 0, 99);
+      c.lifetimeFundsEarned = clampInt(c.lifetimeFundsEarned !== undefined ? c.lifetimeFundsEarned : c.funds, 0, 999999999);
+      c.lifetimeStats = Object.assign(
+        { gp: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tpm: 0, rings: 0, mvps: 0 },
+        ensureObject(c.lifetimeStats, {})
+      );
+      var rawAch = ensureObject(c.achievements, { unlocked: {}, counters: {} });
+      c.achievements = {
+        unlocked: ensureObject(rawAch.unlocked, {}),
+        counters: ensureObject(rawAch.counters, {})
+      };
+      if (!c.recordBook || !c.recordBook.league) {
+        c.recordBook = (CD.career && CD.career.achievements && CD.career.achievements.createDefaultRecordBook)
+          ? CD.career.achievements.createDefaultRecordBook()
+          : { league: { game: {}, season: {}, career: {} }, franchise: {}, personal: { game: {}, season: {}, career: {}, tpContest: 0 } };
+      }
+
+      // v9 -> v10 (Pack 5): coaching, gameplan, química de quintetos (<=25), ajustes de serie, Power Rankings, feed (<=25) y Teammate Grade
+      var T = CD.career && CD.career.tactics;
+      c.coachingProfile = c.coachingProfile || (T ? T.getTeamCoachingProfile(c.teamId).id : "balanced");
+      c.gameplan = T ? T.normalizeGameplan(c.gameplan) : ensureObject(c.gameplan, { pace: "balanced", shotFocus: "balanced", reboundMode: "balanced", rotationMode: "balanced" });
+      c.lineupChemistry = T ? T.pruneLineupChemistry(ensureObject(c.lineupChemistry, {})) : ensureObject(c.lineupChemistry, {});
+      c.seriesAdjustment = (c.seriesAdjustment && typeof c.seriesAdjustment === "object") ? c.seriesAdjustment : null;
+      c.powerRankings = ensureArray(c.powerRankings);
+      c.leagueFeed = ensureArray(c.leagueFeed).slice(0, 25);
+      c.avgGradeScore = Number.isFinite(Number(c.avgGradeScore)) ? Number(c.avgGradeScore) : 50;
+      c.gradeGames = clampInt(c.gradeGames, 0, 99999);
+      c.bestGradeScore = clampInt(c.bestGradeScore !== undefined ? c.bestGradeScore : 50, 0, 100);
+
+      // v10 -> v11 (Pack 6): Copa de temporada, Load Management y estilo personal
+      c.cupTitles = clampInt(c.cupTitles, 0, 99);
+      c.cupMvps = clampInt(c.cupMvps, 0, 99);
+      c.restGames = clampInt(c.restGames, 0, 9999);
+      c.prevPlayedDay = (c.prevPlayedDay !== undefined && c.prevPlayedDay !== null && Number.isFinite(Number(c.prevPlayedDay))) ? Math.floor(Number(c.prevPlayedDay)) : null;
+      var rawStyle = ensureObject(c.style, {});
+      c.style = {
+        jerseyNumber: clampInt(rawStyle.jerseyNumber !== undefined ? rawStyle.jerseyNumber : 23, 0, 99),
+        headband: !!rawStyle.headband,
+        armSleeve: ["none", "left", "right", "both"].indexOf(rawStyle.armSleeve) >= 0 ? rawStyle.armSleeve : "none"
+      };
+
       data.career = c;
     }
 
@@ -182,6 +261,12 @@ CD.save = (function () {
 
     data.lastMatch = migrateLastMatch(data.lastMatch);
     data.season = (data.season && typeof data.season === "object" && Array.isArray(data.season.schedule)) ? data.season : null;
+    if (data.season) {
+      data.season.allStarDone = !!data.season.allStarDone;
+      if (data.season.allStarSummary === undefined) data.season.allStarSummary = null;
+      if (data.season.midSeasonCup === undefined) data.season.midSeasonCup = null;
+    }
+    data.customDraftClass = Array.isArray(data.customDraftClass) ? data.customDraftClass.slice(0, 30) : null;
     data.saveVersion = VERSION;
     return data;
   }
@@ -196,7 +281,8 @@ CD.save = (function () {
       market: CD.state.market,
       settings: CD.state.settings,
       overrides: CD.state.overrides,
-      lastMatch: CD.state.lastMatch
+      lastMatch: CD.state.lastMatch,
+      customDraftClass: CD.state.customDraftClass || null
     };
   }
 
@@ -223,9 +309,80 @@ CD.save = (function () {
     }
   }
 
+  function createAutoBackup(reason, payloadOverride) {
+    try {
+      var data = payloadOverride || buildPayload();
+      if (!data || typeof data !== "object") return { ok: false };
+      var wrap = {
+        backedUpAt: new Date().toISOString(),
+        reason: String(reason || "manual"),
+        saveVersion: data.saveVersion || VERSION,
+        payload: data
+      };
+      localStorage.setItem(BACKUP_KEY, JSON.stringify(wrap));
+      return { ok: true, backedUpAt: wrap.backedUpAt };
+    } catch (e) {
+      return { ok: false, quota: true, error: e.message || "Sin cuota para respaldo" };
+    }
+  }
+
+  function getBackupInfo() {
+    try {
+      var raw = localStorage.getItem(BACKUP_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || !parsed.payload || !parsed.payload.career) return null;
+      return {
+        backedUpAt: parsed.backedUpAt || "-",
+        reason: parsed.reason || "-",
+        saveVersion: parsed.saveVersion || parsed.payload.saveVersion || 0,
+        name: parsed.payload.career.name || "-"
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function restoreLastBackup(slot) {
+    try {
+      var raw = localStorage.getItem(BACKUP_KEY);
+      if (!raw) return { ok: false, error: "No hay respaldo automático guardado." };
+      var parsed = JSON.parse(raw);
+      if (!parsed || !parsed.payload || !parsed.payload.career) {
+        return { ok: false, error: "El respaldo guardado está corrupto." };
+      }
+      var migrated = migrateSave(parsed.payload);
+      var targetSlot = slot || CD.state.activeSlot || 1;
+      localStorage.setItem(key(targetSlot), JSON.stringify(migrated));
+      load(targetSlot);
+      return { ok: true, slot: targetSlot, backedUpAt: parsed.backedUpAt || "" };
+    } catch (e) {
+      return { ok: false, error: "No se pudo restaurar el respaldo: " + (e.message || e) };
+    }
+  }
+
+  function downloadBackupJson() {
+    try {
+      var json = exportJson(CD.state.activeSlot) || exportJson(null);
+      if (!json || typeof Blob === "undefined" || typeof document === "undefined") return false;
+      var blob = new Blob([json], { type: "application/json" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "court-destiny-backup-v" + VERSION + ".json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function load(slot) {
     var raw = read(slot);
     if (!raw) return false;
+    if (Number.isInteger(raw.saveVersion) && raw.saveVersion < VERSION) {
+      createAutoBackup("migrate_v" + raw.saveVersion + "_to_v" + VERSION, raw);
+    }
     var data = migrateSave(raw);
     if (!data) return false;
     CD.state.activeSlot = slot;
@@ -236,6 +393,7 @@ CD.save = (function () {
     CD.state.settings = data.settings;
     CD.state.overrides = data.overrides;
     CD.state.lastMatch = data.lastMatch || null;
+    CD.state.customDraftClass = data.customDraftClass || null;
     if (data.rngSeed) CD.rng.setSeed(data.rngSeed);
     if (CD.state.career && CD.state.career.teamId) {
       CD.applyTeamTheme(CD.getTeamById(CD.state.career.teamId));
@@ -267,23 +425,96 @@ CD.save = (function () {
     return JSON.stringify(data, null, 2);
   }
 
+  function byteLenUtf8(str) {
+    if (typeof TextEncoder !== "undefined") {
+      try { return new TextEncoder().encode(str).length; } catch (e) {}
+    }
+    return str.length * 2;
+  }
+
   function importJson(slot, jsonText) {
+    if (typeof jsonText !== "string" || !jsonText.trim()) {
+      return { ok: false, error: "Archivo JSON vacío o no válido." };
+    }
+    if (jsonText.length * 2 > MAX_IMPORT_BYTES || byteLenUtf8(jsonText) > MAX_IMPORT_BYTES) {
+      return { ok: false, error: "El archivo supera el límite de 4 MB." };
+    }
+    var parsed;
     try {
-      var parsed = JSON.parse(jsonText);
-      if (!parsed || !parsed.career) {
-        return { ok: false, error: "El JSON no contiene una carrera válida." };
+      parsed = JSON.parse(jsonText);
+    } catch (e) {
+      return { ok: false, error: "JSON corrupto o truncado: " + e.message };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, error: "La raíz del JSON debe ser un objeto válido." };
+    }
+    if (!Number.isInteger(parsed.saveVersion) || parsed.saveVersion < 1) {
+      return { ok: false, error: "Campo saveVersion inválido o ausente." };
+    }
+    if (parsed.saveVersion > VERSION) {
+      return { ok: false, error: "Versión de guardado futura no soportada (v" + parsed.saveVersion + " > v" + VERSION + ")." };
+    }
+    if (!parsed.career || typeof parsed.career !== "object" || Array.isArray(parsed.career)) {
+      return { ok: false, error: "El JSON no contiene un objeto career válido." };
+    }
+    if (!parsed.settings || typeof parsed.settings !== "object" || Array.isArray(parsed.settings)) {
+      return { ok: false, error: "El JSON no contiene un objeto settings válido." };
+    }
+    if (parsed.season !== undefined && parsed.season !== null) {
+      if (typeof parsed.season !== "object" || Array.isArray(parsed.season) || !Array.isArray(parsed.season.schedule)) {
+        return { ok: false, error: "Estructura de temporada (season.schedule) corrupta." };
       }
+    }
+    if (parsed.overrides && parsed.overrides.customPlayers !== undefined && !Array.isArray(parsed.overrides.customPlayers)) {
+      return { ok: false, error: "El arreglo overrides.customPlayers está corrupto." };
+    }
+    try {
+      var prevSlotData = read(slot);
+      if (prevSlotData) createAutoBackup("import_json", prevSlotData);
+      var fromVer = parsed.saveVersion;
       var migrated = migrateSave(parsed);
       localStorage.setItem(key(slot), JSON.stringify(migrated));
-      return { ok: true, saveVersion: migrated.saveVersion };
+      return {
+        ok: true,
+        fromVersion: fromVer,
+        saveVersion: migrated.saveVersion,
+        message: fromVer < VERSION
+          ? ("Importado y migrado desde v" + fromVer + " a v" + VERSION)
+          : ("Importado correctamente (v" + VERSION + ")")
+      };
     } catch (e) {
-      return { ok: false, error: "JSON inválido: " + e.message };
+      return { ok: false, error: "Error al guardar importación: " + e.message };
+    }
+  }
+
+  function getStorageSizeInfo(slot) {
+    try {
+      var raw = slot ? localStorage.getItem(key(slot)) : JSON.stringify(buildPayload());
+      var str = raw || "";
+      var utf16Bytes = str.length * 2;
+      var utf8Bytes = str.length;
+      if (typeof TextEncoder !== "undefined") {
+        utf8Bytes = new TextEncoder().encode(str).length;
+      }
+      var mb = utf16Bytes / (1024 * 1024);
+      var status = mb > 3.0 ? "danger" : (mb > 1.5 ? "warn" : "ok");
+      return { utf8Bytes: utf8Bytes, utf16Bytes: utf16Bytes, kb: Math.round(utf16Bytes / 1024), status: status };
+    } catch (e) {
+      return { utf8Bytes: 0, utf16Bytes: 0, kb: 0, status: "ok" };
     }
   }
 
   return {
     VERSION: VERSION,
+    BACKUP_KEY: BACKUP_KEY,
+    MAX_IMPORT_BYTES: MAX_IMPORT_BYTES,
     migrateSave: migrateSave,
+    getStorageSizeInfo: getStorageSizeInfo,
+    createAutoBackup: createAutoBackup,
+    getBackupInfo: getBackupInfo,
+    hasBackup: function () { return !!getBackupInfo(); },
+    restoreLastBackup: restoreLastBackup,
+    downloadBackupJson: downloadBackupJson,
     write: write,
     read: read,
     load: load,

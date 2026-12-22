@@ -19,9 +19,10 @@ window.CD = window.CD || {};
     window.addEventListener("pointerdown", unlockAudio);
     window.addEventListener("keydown", unlockAudio);
 
-    // Control por Espacio en la barra de timing
+    // Control por Espacio en la barra de timing (partido, Blacktop y Concurso de Triples)
     window.addEventListener("keydown", function (ev) {
-      if (ev.code === "Space" && CD.state.currentScreen === "match" && CD.match.timing.isRunning()) {
+      var scr = CD.state.currentScreen;
+      if (ev.code === "Space" && (scr === "match" || scr === "threePoint" || scr === "blacktop" || scr === "timingLab") && CD.match.timing.isRunning()) {
         ev.preventDefault();
         CD.match.timing.release();
       }
@@ -54,6 +55,12 @@ window.CD = window.CD || {};
     }
     if (CD.career && CD.career.rumors && typeof CD.career.rumors.init === "function") {
       CD.career.rumors.init();
+    }
+    if (CD.career && CD.career.rivalries && typeof CD.career.rivalries.init === "function") {
+      CD.career.rivalries.init();
+    }
+    if (CD.career && CD.career.achievements && typeof CD.career.achievements.init === "function") {
+      CD.career.achievements.init();
     }
     if (CD.market && CD.market.contracts && typeof CD.market.contracts.ensureMarket === "function") {
       CD.market.contracts.ensureMarket();

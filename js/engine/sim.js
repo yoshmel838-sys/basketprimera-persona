@@ -97,20 +97,29 @@ CD.engine.sim = (function () {
     var blkWeights = [];
     var bSum = 0;
 
+    var careerUserId = (CD.state && CD.state.career && CD.state.career.playerId) || null;
+    var careerTend = (CD.state && CD.state.career && CD.state.career.simTendencies && CD.data && CD.data.rules && CD.data.rules.normalizeSimTendencies)
+      ? CD.data.rules.normalizeSimTendencies(CD.state.career.simTendencies)
+      : null;
+
     for (var i = 0; i < rotation.length; i++) {
       var rp = rotation[i];
       var p = rp.player;
       var a = p.attr || {};
+      var w = rp.min / 30;
+      var isUserSim = careerTend && p.id === careerUserId;
       var ovr = p.ovr || 72;
-      var uw = Math.pow(Math.max(10, ovr - 58), 1.45) * (rp.min / 30);
+      var uw = Math.pow(Math.max(10, ovr - 58), 1.45) * w;
       usageWeights.push(uw); uSum += uw;
-      var rw = (((a.defReb || 65) * 0.7 + (a.offReb || 58) * 0.3) * Math.max(0.5, (p.heightCm || 198) - 160) / 40) * (rp.min / 30);
+      var rw = (((a.defReb || 65) * 0.7 + (a.offReb || 58) * 0.3) * Math.max(0.5, (p.heightCm || 198) - 160) / 40) * w;
       rebWeights.push(rw); rSum += rw;
-      var aw = Math.pow(Math.max(10, (a.pass || 65) - 45), 1.55) * (rp.min / 30);
+      var passMult = isUserSim ? (0.7 + (careerTend.pass / 100) * 1.6) : 1.0;
+      var aw = Math.pow(Math.max(10, (a.pass || 65) - 45), 1.55) * w * passMult;
       astWeights.push(aw); aSum += aw;
-      var sw = Math.max(5, (a.steal || 65) - 40) * (rp.min / 30);
+      var stlMult = isUserSim ? (0.75 + (careerTend.gamble / 100) * 0.85) : 1.0;
+      var sw = Math.max(5, (a.steal || 65) - 40) * w * stlMult;
       stlWeights.push(sw); sSum += sw;
-      var bw = Math.pow(Math.max(5, (a.block || 55) - 38), 1.45) * (rp.min / 30);
+      var bw = Math.pow(Math.max(5, (a.block || 55) - 38), 1.45) * w;
       blkWeights.push(bw); bSum += bw;
     }
 
@@ -131,7 +140,7 @@ CD.engine.sim = (function () {
       var item = rotation[j];
       var pl = item.player;
       var at = pl.attr || {};
-      var tend = pl.tendencies || {};
+      var tend = (careerTend && pl.id === careerUserId) ? careerTend : (pl.tendencies || {});
       var isLast = j === rotation.length - 1;
       var shareU = usageWeights[j] / Math.max(1, uSum);
 
@@ -169,7 +178,8 @@ CD.engine.sim = (function () {
       var tov = isLast ? remainingTov : Math.max(0, Math.min(remainingTov, Math.round(totalTov * shareU + randNormalish() * 1.2)));
       remainingTov -= tov;
 
-      var pf = isLast ? remainingPf : Math.max(0, Math.min(6, Math.min(remainingPf, Math.round(totalPf * (item.min / 240) + randNormalish() * 1.5))));
+      var pfBias = (careerTend && pl.id === careerUserId) ? (0.75 + (careerTend.foul / 100) * 0.85) : 1.0;
+      var pf = isLast ? remainingPf : Math.max(0, Math.min(6, Math.min(remainingPf, Math.round(totalPf * (item.min / 240) * pfBias + randNormalish() * 1.5))));
       remainingPf -= pf;
 
       var stl = isLast ? remainingStl : Math.max(0, Math.min(remainingStl, Math.round(totalStl * (stlWeights[j] / Math.max(1, sSum)))));

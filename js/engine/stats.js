@@ -100,6 +100,60 @@ CD.engine.stats = (function () {
     return ((line.pts || 0) / denom) * 100;
   }
 
+  // Pack 6: Hollinger GameScore (usa orb/drb reales si existen; si no, estimación 25%/75% de reb)
+  function gameScore(line) {
+    if (!line) return 0;
+    var gp = (line.gp && line.gp > 0) ? line.gp : 1;
+    var hasSplit = (line.orb !== undefined && line.orb !== null) || (line.drb !== undefined && line.drb !== null);
+    var orb = hasSplit ? (Number(line.orb) || 0) : ((Number(line.reb) || 0) * 0.25);
+    var drb = hasSplit ? (Number(line.drb) || 0) : ((Number(line.reb) || 0) * 0.75);
+    var pts = Number(line.pts) || 0;
+    var fgm = Number(line.fgm) || 0;
+    var fga = Number(line.fga) || 0;
+    var ftm = Number(line.ftm) || 0;
+    var fta = Number(line.fta) || 0;
+    var stl = Number(line.stl) || 0;
+    var ast = Number(line.ast) || 0;
+    var blk = Number(line.blk) || 0;
+    var pf = Number(line.pf) || 0;
+    var tov = Number(line.tov) || 0;
+    var raw = pts + 0.4 * fgm - 0.7 * fga - 0.4 * (fta - ftm) + 0.7 * orb + 0.3 * drb + stl + 0.7 * ast + 0.7 * blk - 0.4 * pf - tov;
+    return Number((raw / gp).toFixed(1));
+  }
+
+  // Analítica avanzada protegida contra división por cero (devuelve null / "—" cuando denominador === 0)
+  function calcAdvancedMetrics(line) {
+    if (!line) {
+      return { ts: null, efg: null, astTo: null, gmSc: null, zeroTov: false, tsStr: "—", efgStr: "—", astToStr: "—", gmScStr: "—" };
+    }
+    var fga = Number(line.fga) || 0;
+    var fgm = Number(line.fgm) || 0;
+    var tpm = Number(line.tpm) || 0;
+    var fta = Number(line.fta) || 0;
+    var pts = Number(line.pts) || 0;
+    var ast = Number(line.ast) || 0;
+    var tov = Number(line.tov) || 0;
+
+    var tsDenom = 2 * (fga + 0.44 * fta);
+    var ts = tsDenom > 0 ? Number(((pts / tsDenom) * 100).toFixed(1)) : null;
+    var efg = fga > 0 ? Number((((fgm + 0.5 * tpm) / fga) * 100).toFixed(1)) : null;
+    var zeroTov = tov === 0;
+    var astTo = tov === 0 ? (ast > 0 ? ast : 0) : Number((ast / tov).toFixed(2));
+    var gmSc = gameScore(line);
+
+    return {
+      ts: ts,
+      efg: efg,
+      astTo: astTo,
+      gmSc: gmSc,
+      zeroTov: zeroTov,
+      tsStr: ts !== null ? (ts.toFixed(1) + "%") : "—",
+      efgStr: efg !== null ? (efg.toFixed(1) + "%") : "—",
+      astToStr: zeroTov ? (ast > 0 ? (ast.toFixed(1) + " (0 TO)") : "0.0 (0 TO)") : astTo.toFixed(2),
+      gmScStr: Number.isFinite(gmSc) ? gmSc.toFixed(1) : "—"
+    };
+  }
+
   // Eficiencia simplificada (NO llamar PER):
   // (PTS + REB + AST + ROB + TAP - tiros fallados - libres fallados - TOV)
   function efficiency(line) {
@@ -182,6 +236,8 @@ CD.engine.stats = (function () {
     pctNum: pctNum,
     efgPct: efgPct,
     tsPct: tsPct,
+    gameScore: gameScore,
+    calcAdvancedMetrics: calcAdvancedMetrics,
     efficiency: efficiency,
     sumPoints: sumPoints,
     perGame: perGame,

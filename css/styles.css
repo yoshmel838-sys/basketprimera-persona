@@ -1292,3 +1292,159 @@ textarea:focus-visible {
   border-radius: 8px;
   padding: 10px 12px;
 }
+
+/* ===== Pack 2: Takeover Archetypes, Tendencies, Key Moments & Blacktop ===== */
+.takeover-arch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.takeover-arch-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  min-height: 48px;
+  padding: 8px 10px;
+}
+.tend-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+.tend-row input[type="range"] {
+  width: 100%;
+  min-height: 44px;
+}
+.km-banner {
+  border-color: var(--accent);
+  background: rgba(249, 160, 27, 0.08);
+}
+@media (max-width: 480px) {
+  .takeover-arch-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== Pack 4: All-Star, Concurso de Triples, Trofeos, Comparador ===== */
+.allstar-banner {
+  border-color: var(--accent);
+  background: linear-gradient(135deg, rgba(249, 160, 27, 0.14), rgba(56, 189, 248, 0.08));
+}
+.tp-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+.tp-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 800;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+.tp-dot.money { border-color: #f9a01b; }
+.tp-dot.deep { border-color: #38bdf8; }
+.tp-dot.cur { box-shadow: 0 0 0 2px #fff; }
+.tp-dot.hit { background: #2ec27e; border-color: #2ec27e; color: #0b0f17; }
+.tp-dot.miss { background: #e5484d; border-color: #e5484d; }
+.achievements-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ach-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  opacity: 0.68;
+}
+.ach-card.unlocked {
+  opacity: 1;
+  border-color: #2ec27e;
+  background: rgba(46, 194, 126, 0.09);
+}
+.ach-icon {
+  font-size: 20px;
+  flex-shrink: 0;
+}
+.cmp-table {
+  width: 100%;
+  table-layout: fixed;
+}
+.cmp-table th, .cmp-table td {
+  padding: 6px 4px;
+  font-size: 12px;
+  word-wrap: break-word;
+}
+.cmp-mid {
+  text-align: center;
+  width: 30%;
+  color: var(--muted);
+  font-weight: 700;
+}
+.cmp-win { color: #2ec27e; font-weight: 800; }
+.cmp-lose { color: #94a3b8; }
+@media (max-width: 480px) {
+  .achievements-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== Pack 5: Teammate Grade, Onboarding 5 pasos y Timing Lab ===== */
+.grade-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1.5px solid #cbd5e1;
+  font-size: 11px;
+  background: rgba(11, 15, 23, 0.7);
+}
+.grade-toast {
+  position: fixed;
+  top: 120px;
+  right: 14px;
+  z-index: 8100;
+  pointer-events: none;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(11, 15, 23, 0.94);
+  border: 1.5px solid var(--border);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+.grade-toast.good { border-color: #2ec27e; color: #b7f7d8; }
+.grade-toast.bad { border-color: #e5484d; color: #ffd1d4; }
+.onb-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.onb-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--border);
+}
+.onb-dot.active {
+  background: var(--accent);
+  width: 24px;
+  border-radius: 999px;
+}

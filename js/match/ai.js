@@ -14,6 +14,10 @@ CD.match.ai = (function () {
     if (player.defProfile && profiles[player.defProfile]) return profiles[player.defProfile];
     var a = player.attr;
     var t = player.tendencies || {};
+    // Pack 2 (P2.1): usar foul/gamble personales del usuario cuando la IA lo controla
+    if (CD.state && CD.state.career && player.id === CD.state.career.playerId && CD.state.career.simTendencies) {
+      t = Object.assign({}, t, CD.state.career.simTendencies);
+    }
     if ((a.block || 0) >= 80 || ((a.interiorD || 0) >= 82 && (player.pos === "C" || player.pos === "PF"))) {
       return profiles.rim_protector;
     }
@@ -31,6 +35,9 @@ CD.match.ai = (function () {
 
   // Normaliza las 5 tendencias ofensivas (triple, penetración, media, poste, pase) para sumar 100%
   function getNormalizedTendencies(player) {
+    if (player && CD.state && CD.state.career && player.id === CD.state.career.playerId && CD.state.career.simTendencies && CD.data && CD.data.rules && CD.data.rules.normalizeSimTendencies) {
+      return CD.data.rules.normalizeSimTendencies(CD.state.career.simTendencies);
+    }
     var t = (player && player.tendencies) || {};
     var raw = {
       three: Math.max(1, Number(t.three) || 30),

@@ -39,12 +39,28 @@ CD.ui.registerScreens = function () {
       html.push('<div class="mt-12">' + CD.validator.renderSummaryHtml() + '</div>');
     }
     html.push('<div class="card mt-12"><div class="flex justify-between items-center flex-wrap gap-8">' +
-      '<div><div class="card-title" style="margin:0">Liga 2026-27 (Fase 3)</div>' +
-      '<p class="muted">30 franquicias registradas, validador activo al arrancar y editor de plantillas con importar/exportar JSON.</p></div>' +
-      '<button id="home-open-editor" class="btn btn-primary" type="button">Editor de plantillas</button>' +
-      '</div></div>');
+      '<div><div class="card-title" style="margin:0">Modos rápidos y herramientas</div>' +
+      '<p class="muted">30 franquicias, Blacktop 3v3, Concurso de Triples aislado y editor JSON.</p></div>' +
+      '<div class="flex gap-8 flex-wrap">' +
+      '<button id="home-open-blacktop" class="btn btn-success" type="button">🏀 Blacktop 3v3</button>' +
+      '<button id="home-open-3pt" class="btn btn-primary" type="button">🎯 Concurso de Triples</button>' +
+      '<button id="home-open-lab" class="btn" type="button">⏱️ Timing Lab</button>' +
+      '<button id="home-open-editor" class="btn" type="button">Editor de datos</button>' +
+      '</div></div></div>');
 
     root.innerHTML = html.join("");
+    var homeBtBtn = document.getElementById("home-open-blacktop");
+    if (homeBtBtn) {
+      homeBtBtn.addEventListener("click", function () { CD.router.go("blacktop"); });
+    }
+    var home3ptBtn = document.getElementById("home-open-3pt");
+    if (home3ptBtn) {
+      home3ptBtn.addEventListener("click", function () { CD.router.go("threePoint", { mode: "quick" }); });
+    }
+    var homeLabBtn = document.getElementById("home-open-lab");
+    if (homeLabBtn) {
+      homeLabBtn.addEventListener("click", function () { CD.router.go("timingLab"); });
+    }
     var homeEdBtn = document.getElementById("home-open-editor");
     if (homeEdBtn) {
       homeEdBtn.addEventListener("click", function () { CD.router.go("rosterEditor"); });
@@ -154,6 +170,11 @@ CD.ui.registerScreens = function () {
     html.push('</div>');
     html.push('<div class="field"><label for="cr-arch">Arquetipo</label><select id="cr-arch" class="select">' +
       archetypes.map(function (a) { return '<option value="' + a.id + '">' + a.name + ' — ' + a.desc + '</option>'; }).join("") + '</select></div>');
+    html.push('<div class="field"><label for="cr-league-size">Tamaño de liga</label><select id="cr-league-size" class="select">' +
+      '<option value="12" selected>12 equipos (Liga completa · 492 juegos/año)</option>' +
+      '<option value="30">30 equipos (NBA completa · 1230 juegos/año)</option>' +
+      '<option value="4">4 equipos (Clásico: MIA/PHI/BOS/LAL)</option>' +
+      '</select></div>');
     html.push('</div>');
 
     html.push('<div class="card"><div class="flex justify-between items-center mb-8"><div class="card-title" style="margin:0">Atributos</div><span id="cr-pool" class="pill pill-accent">Puntos: ' + pool + '</span></div>');
@@ -244,6 +265,9 @@ CD.ui.registerScreens = function () {
       };
       myPlayer.ovr = CD.engine.ratings.calcOvr(myPlayer);
 
+      var lSizeEl = document.getElementById("cr-league-size");
+      var chosenSize = lSizeEl ? Number(lSizeEl.value) : 12;
+      if (chosenSize !== 4 && chosenSize !== 12 && chosenSize !== 30) chosenSize = 12;
       CD.state.overrides.customPlayers = [myPlayer];
       CD.state.career = CD.initFreshCareer({
         playerId: playerId,
@@ -253,8 +277,12 @@ CD.ui.registerScreens = function () {
         ovr: myPlayer.ovr,
         wins: 0,
         losses: 0,
-        gamesPlayed: 0
+        gamesPlayed: 0,
+        leagueSize: chosenSize
       });
+      if (chosenSize === 12 && CD.engine && CD.engine.franchise) {
+        CD.engine.franchise.ensureExpansionRosters(12);
+      }
       CD.applyTeamTheme(CD.getTeamById(teamId));
       CD.save.write(slot);
       CD.initCareerSystems();
@@ -348,6 +376,61 @@ CD.ui.registerScreens = function () {
           '</div></div>');
       }
     }
+    var achProg = (CD.career && CD.career.achievements && CD.career.achievements.getProgress) ? CD.career.achievements.getProgress() : { unlocked: 0, total: 30 };
+    html.push('<div class="card" style="padding:10px 14px"><div class="flex justify-between items-center flex-wrap gap-8">' +
+      '<div style="font-size:13px"><strong>🏆 Sala de Trofeos:</strong> ' + achProg.unlocked + ' / ' + achProg.total + ' logros</div>' +
+      '<div class="flex gap-8 flex-wrap">' +
+      '<button id="hub-open-lab" class="btn btn-sm" type="button">⏱️ Calibrar tiro</button>' +
+      '<button id="hub-open-card" class="btn btn-sm" type="button">🖼️ Tarjeta PNG</button>' +
+      '<button id="hub-open-trophies" class="btn btn-sm" type="button">Trofeos y Récords</button></div></div></div>');
+
+    // Pack 5: Identidad de entrenador + Gameplan + Ajuste de Serie (Playoffs)
+    if (CD.career && CD.career.tactics) {
+      var TAC = CD.career.tactics;
+      var cp = TAC.getTeamCoachingProfile(c.teamId);
+      var gp = TAC.normalizeGameplan(c.gameplan);
+      var editInfo = TAC.canEditGameplan(c);
+      var poCtx = season ? TAC.detectPlayoffContext(season, c.teamId) : null;
+      if (poCtx && poCtx.gameNumber >= 2) {
+        html.push('<div class="card allstar-banner">' +
+          '<div class="card-title" style="margin-bottom:6px">📋 AJUSTE DE SERIE · Juego ' + poCtx.gameNumber + ' (' + poCtx.highWins + '–' + poCtx.lowWins + ')' +
+          (poCtx.isGame7 ? ' · <span class="pill pill-accent">JUEGO 7</span>' : (poCtx.isElimination ? ' · <span class="pill pill-bonus">ELIMINACIÓN</span>' : '')) + '</div>' +
+          '<p class="muted mb-8" style="font-size:12px">Elige 1 contra-ajuste táctico válido para el próximo partido ante ' + poCtx.oppId + '.</p>' +
+          '<div class="flex gap-8 flex-wrap">' +
+          TAC.SERIES_ADJUSTMENTS.map(function (sa) {
+            var activeSa = c.seriesAdjustment && c.seriesAdjustment.id === sa.id;
+            return '<button class="btn btn-sm ' + (activeSa ? "btn-primary" : "") + '" data-series-adj="' + sa.id + '" type="button" title="' + CD.ui.escapeHtml(sa.desc) + '">' + CD.ui.escapeHtml(sa.label) + '</button>';
+          }).join("") + '</div></div>');
+      }
+      html.push('<details class="card" style="padding:10px 14px"><summary style="cursor:pointer;font-size:13px;font-weight:700">🧠 Entrenador: ' + CD.ui.escapeHtml(cp.coachName) + ' · ' + CD.ui.escapeHtml(cp.name) + '</summary>' +
+        '<p class="muted mt-8 mb-8" style="font-size:12px">' + CD.ui.escapeHtml(cp.desc) + (editInfo.warning ? ' · ⚠️ ' + CD.ui.escapeHtml(editInfo.warning) : '') + '</p>' +
+        '<div class="grid grid-2 gap-8" style="font-size:12px">' +
+        '<label>Ritmo<select id="gp-pace" class="select"><option value="slow"' + (gp.pace === "slow" ? " selected" : "") + '>Lento</option><option value="balanced"' + (gp.pace === "balanced" ? " selected" : "") + '>Equilibrado</option><option value="fast"' + (gp.pace === "fast" ? " selected" : "") + '>Rápido</option></select></label>' +
+        '<label>Enfoque tiro<select id="gp-shot" class="select"><option value="inside"' + (gp.shotFocus === "inside" ? " selected" : "") + '>Interior</option><option value="balanced"' + (gp.shotFocus === "balanced" ? " selected" : "") + '>Equilibrado</option><option value="outside"' + (gp.shotFocus === "outside" ? " selected" : "") + '>Exterior</option></select></label>' +
+        '<label>Rebote<select id="gp-reb" class="select"><option value="offensive"' + (gp.reboundMode === "offensive" ? " selected" : "") + '>Ofensivo</option><option value="balanced"' + (gp.reboundMode === "balanced" ? " selected" : "") + '>Equilibrado</option><option value="defensive"' + (gp.reboundMode === "defensive" ? " selected" : "") + '>Balance Def.</option></select></label>' +
+        '<label>Rotación<select id="gp-rot" class="select"><option value="stars"' + (gp.rotationMode === "stars" ? " selected" : "") + '>Estrellas</option><option value="balanced"' + (gp.rotationMode === "balanced" ? " selected" : "") + '>Equilibrada</option><option value="deep"' + (gp.rotationMode === "deep" ? " selected" : "") + '>Banca Profunda</option></select></label>' +
+        '</div></details>');
+      if (Array.isArray(c.leagueFeed) && c.leagueFeed.length) {
+        html.push('<div class="card" style="padding:10px 14px"><div class="card-title" style="margin-bottom:4px">📡 League Feed (' + c.leagueFeed.length + '/25)</div>' +
+          '<div style="font-size:12px;max-height:110px;overflow-y:auto">' +
+          c.leagueFeed.slice(0, 6).map(function (lf) {
+            return '<div style="padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.06)"><span class="pill" style="font-size:10px">' + CD.ui.escapeHtml(lf.tag) + '</span> ' + CD.ui.escapeHtml(lf.text) + '</div>';
+          }).join("") + '</div></div>');
+      }
+    }
+
+    if (season && season.allStarReady && !season.allStarDone) {
+      html.push('<div class="card allstar-banner">' +
+        '<div class="flex justify-between items-center flex-wrap gap-8 mb-8">' +
+        '<div class="card-title" style="margin:0">⭐ ¡Fin de Semana All-Star Disponible!</div>' +
+        '<span class="pill pill-accent">Día ' + season.dayIndex + '</span></div>' +
+        '<p class="muted mb-8" style="font-size:13px">Compite en el Concurso de Triples (40 pts máx.) y disputa el Juego de las Estrellas (no afecta el récord W/L).</p>' +
+        '<div class="flex gap-8 flex-wrap">' +
+        '<button id="hub-as-3pt" class="btn btn-primary" type="button">🎯 Concurso de Triples</button>' +
+        '<button id="hub-as-game" class="btn btn-success" type="button">⭐ Jugar / Simular All-Star</button>' +
+        '</div></div>');
+    }
+
     if (season) {
       html.push('<div class="card"><div class="flex justify-between items-center flex-wrap gap-8 mb-8">' +
         '<div><strong>Temporada ' + season.label + '</strong> · <span class="pill pill-accent">' + (phaseLabels[season.phase] || season.phase) + '</span></div>' +
@@ -374,12 +457,28 @@ CD.ui.registerScreens = function () {
         html.push('</div>');
         html.push('<div class="grid grid-2 gap-8">' +
           '<button id="hub-play-next" class="btn btn-primary btn-lg" type="button"' + (myInj ? ' disabled' : '') + '>' + (myInj ? 'Lesionado (simula)' : 'Jugar (Modo Táctico)') + '</button>' +
-          '<button id="hub-sim-next" class="btn btn-lg" type="button">Simular partido</button>' +
+          '<button id="hub-play-key-moments" class="btn btn-success btn-lg" type="button"' + (myInj ? ' disabled' : '') + '>' + (myInj ? 'Lesionado' : '⚡ Momentos clave') + '</button>' +
           '</div>');
+        if (CD.engine && CD.engine.cup && CD.engine.cup.canLoadManage) {
+          var lmCheck = CD.engine.cup.canLoadManage(season, c, nextG, {});
+          if (lmCheck.allowed) {
+            html.push('<div class="mt-8"><button id="hub-load-mgmt" class="btn btn-sm btn-block" type="button">🛌 Descansar partido (Load Mgmt — ' + CD.ui.escapeHtml(lmCheck.reason) + ')</button></div>');
+          }
+        }
+        if (CD.career && CD.career.rivalries) {
+          var nextRiv = CD.career.rivalries.findPrimaryRival(oppTeam.id, c.pos);
+          var nextRivRec = nextRiv ? CD.career.rivalries.getRival(nextRiv.id) : null;
+          if (nextRiv && nextRivRec && (nextRivRec.heat || 0) >= 25) {
+            var nb = CD.career.rivalries.getBand(nextRivRec.heat);
+            html.push('<div class="mt-8" style="font-size:12px;color:' + nb.color + '"><strong>' + nb.icon + ' DUELO VS ' + CD.ui.escapeHtml(nextRiv.name) + ' · ' + nb.label + ' (' + nextRivRec.heat + '/100)</strong></div>');
+          }
+        }
         html.push('<div class="flex gap-8 flex-wrap mt-8">' +
+          '<button id="hub-sim-next" class="btn btn-sm" type="button">Simular partido</button>' +
           '<button id="hub-sim-week" class="btn btn-sm" type="button">Simular semana (7d)</button>' +
           '<button id="hub-sim-reg" class="btn btn-sm" type="button">Simular hasta Play-In</button>' +
           '<button id="hub-sim-full" class="btn btn-sm btn-success" type="button">Simular toda la temporada</button>' +
+          '<button id="hub-open-blacktop" class="btn btn-sm" type="button">🏀 Blacktop 3v3</button>' +
           '</div>');
       } else if (season.phase === "playin") {
         html.push('<p class="mb-8">La temporada regular ha finalizado. Disputa el <strong>Torneo Play-In (7.º a 10.º)</strong> para definir los últimos cupos de Playoffs.</p>' +
@@ -401,8 +500,17 @@ CD.ui.registerScreens = function () {
           ' · Finals MVP: ' + (season.awards && season.awards.finalsMvp ? season.awards.finalsMvp.name : '-') + '</p></div>' +
           '<div class="flex gap-8 flex-wrap">' +
           '<button id="hub-next-season" class="btn btn-primary btn-lg" type="button">Iniciar siguiente temporada</button>' +
+          (c.leagueSize === 4 ? '<button id="hub-expand-12" class="btn btn-success btn-lg" type="button">Expandir liga a 12 equipos</button>' : '') +
           '<button id="hub-go-awards" class="btn" type="button">Ver Premios e Historia</button>' +
           '</div>');
+        if (c.retirementPrompt) {
+          html.push('<div class="card mt-8" style="border-color:var(--accent)"><div class="card-title">Decisión de carrera (38+ años)</div>' +
+            '<p class="muted mb-8" style="font-size:13px">Puedes seguir jugando 1 temporada más o retirarte ahora para revisar tu legado en el Salón de la Fama.</p>' +
+            '<div class="flex gap-8 flex-wrap">' +
+            '<button id="hub-ret-stay" class="btn btn-primary" type="button">Seguir 1 temporada más</button>' +
+            '<button id="hub-ret-done" class="btn btn-danger" type="button">Anunciar retiro y ver legado</button>' +
+            '</div></div>');
+        }
       }
       html.push('</div>');
     }
@@ -429,6 +537,60 @@ CD.ui.registerScreens = function () {
     }
     html.push('</div></div>');
     html.push('</div>');
+
+    // Pack 2: Top 3 Rivalidades + Arquetipo de Takeover y Tendencias de Simulación
+    if (CD.career && CD.career.rivalries) {
+      var topRivs = CD.career.rivalries.getTopRivals(3);
+      html.push('<div class="card"><div class="card-title">⚔️ Rivalidades principales</div>');
+      if (!topRivs.length) {
+        html.push('<p class="muted" style="font-size:13px">Juega partidos de carrera para encender rivalidades cara a cara.</p>');
+      } else {
+        for (var rvi = 0; rvi < topRivs.length; rvi++) {
+          var rvItem = topRivs[rvi];
+          var rvBand = CD.career.rivalries.getBand(rvItem.heat);
+          html.push('<div class="flex justify-between items-center" style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:13px">' +
+            '<div><strong>' + rvBand.icon + ' ' + CD.ui.escapeHtml(rvItem.name) + '</strong> <span class="muted">(' + rvItem.teamId + ' · ' + rvItem.pos + ' · ' + rvItem.wins + '-' + rvItem.losses + ')</span></div>' +
+            '<span class="pill" style="border-color:' + rvBand.color + ';color:' + rvBand.color + '">' + rvBand.label + ' ' + rvItem.heat + '</span></div>');
+        }
+      }
+      html.push('</div>');
+    }
+
+    if (CD.data && CD.data.rules && CD.data.rules.takeoverArchetypes) {
+      var archList = CD.data.rules.takeoverArchetypes;
+      var recArch = CD.data.rules.recommendTakeoverArchetype(myPlayer);
+      var curArch = c.takeoverArchetype || recArch;
+      html.push('<div class="card"><div class="card-title">🔥 Arquetipo de Takeover</div>' +
+        '<div class="takeover-arch-grid">');
+      for (var ai = 0; ai < archList.length; ai++) {
+        var ar = archList[ai];
+        var isAct = curArch === ar.id;
+        var isRec = recArch === ar.id;
+        var bTxt = Object.keys(ar.bonuses).map(function (k) { return "+" + ar.bonuses[k] + " " + k; }).join(" · ");
+        html.push('<button class="btn takeover-arch-btn' + (isAct ? ' btn-primary' : '') + '" data-takeover-arch="' + ar.id + '" type="button">' +
+          '<strong>' + ar.icon + ' ' + ar.name + (isRec ? ' · Recomendado' : '') + '</strong>' +
+          '<span style="font-size:11px;opacity:0.85">' + bTxt + '</span></button>');
+      }
+      html.push('</div></div>');
+
+      var curTend = CD.data.rules.normalizeSimTendencies(c.simTendencies);
+      var presets = CD.data.rules.simTendencyPresets || [];
+      html.push('<div class="card"><div class="card-title">📊 Tendencias de simulación (solo IA/Momentos clave)</div>' +
+        '<div class="flex gap-8 flex-wrap mb-8">' +
+        presets.map(function (pr) {
+          return '<button class="btn btn-sm" data-tend-preset="' + pr.id + '" type="button">' + pr.name + '</button>';
+        }).join("") + '</div>' +
+        '<div class="grid grid-2">' +
+        [["drive", "Penetración"], ["three", "Triple"], ["mid", "Media dist."], ["post", "Poste"], ["pass", "Pase"]].map(function (row) {
+          return '<label class="tend-row"><span>' + row[1] + ': <strong id="tend-lbl-' + row[0] + '">' + curTend[row[0]] + '%</strong></span>' +
+            '<input type="range" min="5" max="85" value="' + curTend[row[0]] + '" data-tend-key="' + row[0] + '"></label>';
+        }).join("") +
+        [["foul", "Riesgo falta"], ["gamble", "Arriesgar robo"]].map(function (row) {
+          return '<label class="tend-row"><span>' + row[1] + ': <strong id="tend-lbl-' + row[0] + '">' + curTend[row[0]] + '</strong></span>' +
+            '<input type="range" min="10" max="80" value="' + curTend[row[0]] + '" data-tend-key="' + row[0] + '"></label>';
+        }).join("") +
+        '</div><div class="muted mt-8" style="font-size:12px">Suma ofensiva normalizada: <strong id="tend-sum">' + (curTend.drive + curTend.three + curTend.mid + curTend.post + curTend.pass) + '%</strong></div></div>');
+    }
 
     html.push('<div class="card"><div class="card-title">Última entrada del Diario</div>');
     if (lastJournalEntry) {
@@ -622,6 +784,17 @@ CD.ui.registerScreens = function () {
           CD.ui.toast(agRes.error || "Acción no disponible");
         }
       }
+      var vetBtn = ev.target.closest("[data-vet-inv]");
+      if (vetBtn && !vetBtn.disabled && CD.engine && CD.engine.franchise) {
+        var vRes = CD.engine.franchise.runVeteranInvestment(vetBtn.getAttribute("data-vet-inv"));
+        if (vRes.ok) {
+          if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
+          CD.ui.toast("Inversión de veterano completada");
+          refreshHubPanels(root);
+        } else {
+          CD.ui.toast(vRes.error || "Fondos insuficientes");
+        }
+      }
       var rmActBtn = ev.target.closest("[data-rumor-act]");
       if (rmActBtn && !rmActBtn.disabled && CD.career && CD.career.rumors) {
         var rmId = rmActBtn.getAttribute("data-rumor-id");
@@ -657,6 +830,48 @@ CD.ui.registerScreens = function () {
       var res = CD.save.write(CD.state.activeSlot || 1);
       CD.ui.toast(res.ok ? "Partida guardada" : res.error);
     });
+    var hubTrBtn = document.getElementById("hub-open-trophies");
+    if (hubTrBtn) hubTrBtn.addEventListener("click", function () { CD.router.go("stats", { tab: "trophies" }); });
+    var hubLabBtn = document.getElementById("hub-open-lab");
+    if (hubLabBtn) hubLabBtn.addEventListener("click", function () { CD.router.go("timingLab"); });
+    var hubCardBtn = document.getElementById("hub-open-card");
+    if (hubCardBtn && CD.ui.playerCard) hubCardBtn.addEventListener("click", function () {
+      var tpl = (season && season.phase === "offseason") ? "champion" : "profile";
+      CD.ui.playerCard.open(tpl, hubCardBtn);
+    });
+    var saBtns = root.querySelectorAll("[data-series-adj]");
+    for (var sai = 0; sai < saBtns.length; sai++) {
+      saBtns[sai].addEventListener("click", function (ev) {
+        c.seriesAdjustment = { id: ev.currentTarget.getAttribute("data-series-adj") };
+        if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
+        CD.ui.toast("Ajuste de serie aplicado para el próximo juego");
+        CD.router.go("hub");
+      });
+    }
+    var bindGp = function (id, key) {
+      var el = document.getElementById(id);
+      if (el) el.addEventListener("change", function () {
+        c.gameplan = c.gameplan || { pace: "balanced", shotFocus: "balanced", reboundMode: "balanced", rotationMode: "balanced" };
+        c.gameplan[key] = el.value;
+        if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
+        CD.ui.toast("Plan de juego actualizado");
+      });
+    };
+    bindGp("gp-pace", "pace");
+    bindGp("gp-shot", "shotFocus");
+    bindGp("gp-reb", "reboundMode");
+    bindGp("gp-rot", "rotationMode");
+    var hubAs3pt = document.getElementById("hub-as-3pt");
+    if (hubAs3pt) hubAs3pt.addEventListener("click", function () { CD.router.go("threePoint", { mode: "career" }); });
+    var hubAsGame = document.getElementById("hub-as-game");
+    if (hubAsGame && CD.engine && CD.engine.allStar && season) {
+      hubAsGame.addEventListener("click", function () {
+        var sm = CD.engine.allStar.completeAllStarWeekend(season, c, {});
+        if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
+        CD.ui.toast("All-Star: Este " + sm.eastScore + " - " + sm.westScore + " Oeste · MVP: " + sm.mvp.name + (sm.userSelected ? " (¡Convocado!)" : ""));
+        CD.router.go("hub");
+      });
+    }
     var diffSel = document.getElementById("hub-diff");
     if (diffSel) {
       diffSel.addEventListener("change", function () {
@@ -672,6 +887,77 @@ CD.ui.registerScreens = function () {
         var oid = ng.homeId === c.teamId ? ng.awayId : ng.homeId;
         CD.match.core.createGame(c.teamId, oid, c.playerId, ng.id);
         CD.router.go("match");
+      });
+    }
+    var playKmBtn = document.getElementById("hub-play-key-moments");
+    if (playKmBtn && nextG) {
+      playKmBtn.addEventListener("click", function () {
+        var ng = CD.engine.season.simToNextUserGame(c.teamId);
+        if (!ng) { CD.router.go("hub"); return; }
+        var oid = ng.homeId === c.teamId ? ng.awayId : ng.homeId;
+        CD.match.core.createGame(c.teamId, oid, c.playerId, ng.id);
+        var kmRes = CD.match.core.startKeyMomentsMode();
+        if (kmRes && kmRes.label) CD.ui.toast(kmRes.label);
+        CD.router.go("match");
+      });
+    }
+    var hubBtBtn = document.getElementById("hub-open-blacktop");
+    if (hubBtBtn) hubBtBtn.addEventListener("click", function () { CD.router.go("blacktop"); });
+    var lmBtn = document.getElementById("hub-load-mgmt");
+    if (lmBtn && CD.engine && CD.engine.season && CD.engine.season.restNextUserGame) {
+      lmBtn.addEventListener("click", function () {
+        var r = CD.engine.season.restNextUserGame(c.teamId);
+        if (r.ok) {
+          CD.ui.toast("Descanso aplicado: carga " + r.loadMgmt.weeklyLoadBefore + " → " + r.loadMgmt.weeklyLoadAfter);
+          CD.router.go("hub");
+        } else {
+          CD.ui.toast(r.error || "No disponible");
+        }
+      });
+    }
+    var archBtns = hubShell.querySelectorAll("[data-takeover-arch]");
+    for (var ab = 0; ab < archBtns.length; ab++) {
+      archBtns[ab].addEventListener("click", function (ev) {
+        c.takeoverArchetype = ev.currentTarget.getAttribute("data-takeover-arch");
+        if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
+        CD.ui.toast("Arquetipo Takeover guardado");
+        CD.router.go("hub");
+      });
+    }
+    var presBtns = hubShell.querySelectorAll("[data-tend-preset]");
+    for (var prb = 0; prb < presBtns.length; prb++) {
+      presBtns[prb].addEventListener("click", function (ev) {
+        var pid = ev.currentTarget.getAttribute("data-tend-preset");
+        var plist = CD.data.rules.simTendencyPresets || [];
+        for (var pi = 0; pi < plist.length; pi++) {
+          if (plist[pi].id === pid) {
+            c.simTendencies = CD.data.rules.normalizeSimTendencies(plist[pi].values);
+            if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
+            CD.ui.toast("Perfil aplicado: " + plist[pi].name);
+            CD.router.go("hub");
+            break;
+          }
+        }
+      });
+    }
+    var tendInputs = hubShell.querySelectorAll("[data-tend-key]");
+    for (var tin = 0; tin < tendInputs.length; tin++) {
+      tendInputs[tin].addEventListener("change", function (ev) {
+        var key = ev.currentTarget.getAttribute("data-tend-key");
+        var raw = Object.assign({}, c.simTendencies || { drive: 25, three: 25, mid: 20, post: 10, pass: 20, foul: 30, gamble: 30 });
+        raw[key] = Number(ev.currentTarget.value);
+        c.simTendencies = CD.data.rules.normalizeSimTendencies(raw);
+        if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
+        ["drive", "three", "mid", "post", "pass"].forEach(function (k) {
+          var el = hubShell.querySelector("#tend-lbl-" + k);
+          if (el) el.textContent = c.simTendencies[k] + "%";
+        });
+        ["foul", "gamble"].forEach(function (k) {
+          var el = hubShell.querySelector("#tend-lbl-" + k);
+          if (el) el.textContent = String(c.simTendencies[k]);
+        });
+        var sumEl = hubShell.querySelector("#tend-sum");
+        if (sumEl) sumEl.textContent = (c.simTendencies.drive + c.simTendencies.three + c.simTendencies.mid + c.simTendencies.post + c.simTendencies.pass) + "%";
       });
     }
     var simNextBtn = document.getElementById("hub-sim-next");
@@ -738,6 +1024,18 @@ CD.ui.registerScreens = function () {
         CD.router.go("hub");
       });
     }
+    var exp12Btn = document.getElementById("hub-expand-12");
+    if (exp12Btn) {
+      exp12Btn.addEventListener("click", function () {
+        CD.engine.season.startNextSeason({ expandTo12: true });
+        CD.ui.toast("¡Liga expandida a 12 equipos!");
+        CD.router.go("hub");
+      });
+    }
+    var stayBtn = document.getElementById("hub-ret-stay");
+    if (stayBtn) stayBtn.addEventListener("click", function () { c.retirementPrompt = false; if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot); CD.ui.toast("¡1 temporada más!"); CD.router.go("hub"); });
+    var doneRetBtn = document.getElementById("hub-ret-done");
+    if (doneRetBtn) doneRetBtn.addEventListener("click", function () { CD.router.go("stats", { tab: "records" }); });
     var goStandBtn = document.getElementById("hub-go-standings");
     if (goStandBtn) goStandBtn.addEventListener("click", function () { CD.router.go("standings"); });
     var goAwBtn = document.getElementById("hub-go-awards");
@@ -760,10 +1058,48 @@ CD.ui.registerScreens = function () {
       html.push('<div class="flex gap-8 flex-wrap mb-8">' +
         ['<button class="btn btn-sm ' + (activeTab === "east" ? "btn-primary" : "") + '" data-st-tab="east" type="button">Este</button>',
          '<button class="btn btn-sm ' + (activeTab === "west" ? "btn-primary" : "") + '" data-st-tab="west" type="button">Oeste</button>',
+         '<button class="btn btn-sm ' + (activeTab === "power" ? "btn-primary" : "") + '" data-st-tab="power" type="button">Power Rankings</button>',
+         '<button class="btn btn-sm ' + (activeTab === "cup" ? "btn-primary" : "") + '" data-st-tab="cup" type="button">🏆 Copa</button>',
          '<button class="btn btn-sm ' + (activeTab === "post" ? "btn-primary" : "") + '" data-st-tab="post" type="button">Play-In / Playoffs</button>'].join("") +
         '</div>');
 
-      if (activeTab === "east" || activeTab === "west") {
+      if (activeTab === "cup") {
+        var cup = season.midSeasonCup;
+        if (!cup) {
+          html.push('<div class="card"><p class="muted">La Copa de Mitad de Temporada no está inicializada en este guardado.</p></div>');
+        } else {
+          html.push('<div class="card"><div class="card-title">🏆 Copa de Mitad de Temporada (' + (cup.phase === "done" ? "Finalizada" : "En curso") + ')</div>');
+          if (cup.mode === "groups12" && CD.engine.cup) {
+            var gs = CD.engine.cup.getGroupStandings(cup, season.standings);
+            html.push('<div class="grid grid-3 gap-8">');
+            ["A", "B", "C"].forEach(function (gk) {
+              html.push('<div class="manage-section"><strong>Grupo ' + gk + '</strong><table style="margin-top:6px"><thead><tr><th>Eq</th><th class="num">G-P</th><th class="num">Dif</th></tr></thead><tbody>' +
+                (gs[gk] || []).map(function (r) {
+                  return '<tr><td><strong>' + r.teamId + '</strong></td><td class="num">' + r.w + '-' + r.l + '</td><td class="num">' + (r.diff >= 0 ? "+" : "") + r.diff + '</td></tr>';
+                }).join("") + '</tbody></table></div>');
+            });
+            html.push('</div>');
+          }
+          if (cup.phase === "done" && cup.final) {
+            html.push('<div class="card mt-12 allstar-banner" style="padding:10px"><strong>Campeón: ' + cup.championId + '</strong> · Final: ' + cup.final.homeId + ' ' + cup.final.homeScore + '-' + cup.final.awayScore + ' ' + cup.final.awayId +
+              ' · MVP: <strong>' + (cup.mvp ? CD.ui.escapeHtml(cup.mvp.name) : "-") + '</strong></div>');
+          } else {
+            html.push('<p class="muted mt-8" style="font-size:12px">Fase eliminatoria (Final Four en duela dorada) se juega alrededor del día ' + (cup.knockoutDay || 58) + '.</p>');
+          }
+          html.push('</div>');
+        }
+      } else if (activeTab === "power") {
+        var prs = (CD.career && CD.career.tactics && CD.career.tactics.computePowerRankings)
+          ? CD.career.tactics.computePowerRankings(season, (CD.state.career && CD.state.career.powerRankings) || [])
+          : [];
+        html.push('<div class="card table-wrap"><div class="card-title">Power Rankings</div>' +
+          '<table><thead><tr><th>#</th><th>Tend.</th><th>Equipo</th><th class="num">Power</th></tr></thead><tbody>' +
+          prs.map(function (pr) {
+            var arrow = pr.delta > 0 ? ("↑ +" + pr.delta) : (pr.delta < 0 ? ("↓ " + pr.delta) : "=");
+            var col = pr.delta > 0 ? "#2ec27e" : (pr.delta < 0 ? "#e5484d" : "#94a3b8");
+            return '<tr><td><strong>' + pr.rank + '</strong></td><td style="color:' + col + ';font-weight:700">' + arrow + '</td><td><strong>' + pr.teamId + '</strong></td><td class="num">' + pr.score.toFixed(1) + '</td></tr>';
+          }).join("") + '</tbody></table></div>');
+      } else if (activeTab === "east" || activeTab === "west") {
         var conf = activeTab === "east" ? "East" : "West";
         var rows = CD.engine.season.getSortedConference(season, conf);
         html.push('<div class="card table-wrap"><table><thead><tr>' +
@@ -857,6 +1193,33 @@ CD.ui.registerScreens = function () {
     renderStandings();
   });
 
+  // --- BLACKTOP 3v3 (Pack 2 - P2.4: Streetball aislado) ---
+  CD.router.register("blacktop", function (root) {
+    if (CD.match && CD.match.blacktop && typeof CD.match.blacktop.mount === "function") {
+      CD.match.blacktop.mount(root);
+    } else {
+      root.innerHTML = '<div class="card"><p class="muted">Blacktop 3v3 no disponible.</p></div>';
+    }
+  });
+
+  // --- TIMING LAB (Pack 5 - P5.3: Shootaround aislado) ---
+  CD.router.register("timingLab", function (root) {
+    if (CD.match && CD.match.timingLab && typeof CD.match.timingLab.mount === "function") {
+      CD.match.timingLab.mount(root);
+    } else {
+      root.innerHTML = '<div class="card"><p class="muted">Laboratorio de Timing no disponible.</p></div>';
+    }
+  });
+
+  // --- CONCURSO DE TRIPLES (Pack 4 - P4.1) ---
+  CD.router.register("threePoint", function (root, params) {
+    if (CD.match && CD.match.threePoint && typeof CD.match.threePoint.mount === "function") {
+      CD.match.threePoint.mount(root, params || { mode: "quick" });
+    } else {
+      root.innerHTML = '<div class="card"><p class="muted">Concurso de Triples no disponible.</p></div>';
+    }
+  });
+
   // --- PARTIDO ---
   CD.router.register("match", function (root) {
     var g = CD.match.core.getGame();
@@ -869,17 +1232,40 @@ CD.ui.registerScreens = function () {
     var c = CD.state.career;
     if (!c) { CD.router.go("home"); return; }
     var roster = CD.getTeamRoster(c.teamId);
-    var html = ['<div class="page-header"><h2 class="page-title">Plantilla (' + c.teamId + ')</h2></div>'];
-    html.push('<div class="card table-wrap"><table><thead><tr><th>Jugador</th><th>Pos</th><th class="num">Edad</th><th class="num">OVR</th><th class="num">Altura</th><th class="num">Salario</th></tr></thead><tbody>');
+    var html = ['<div class="page-header"><h2 class="page-title">Plantilla (' + c.teamId + ')</h2>' +
+      '<button id="roster-compare-btn" class="btn btn-sm" type="button">⚖️ Comparar</button></div>'];
+    if (CD.career && CD.career.tactics && roster.length >= 5) {
+      var st5 = roster.slice(0, 5);
+      var lk = CD.career.tactics.lineupKey(st5);
+      var pTog = (c.lineupChemistry && c.lineupChemistry[lk]) || 0;
+      var syn = CD.career.tactics.evaluateLineupSynergy(st5, pTog);
+      html.push('<div class="card" style="padding:10px 14px;font-size:12px"><strong>🤝 Química Quinteto Titular:</strong> ' + CD.ui.escapeHtml(syn.summary) + ' (' + pTog + ' pos.)</div>');
+    }
+    html.push('<div class="card table-wrap"><table><thead><tr><th>Jugador</th><th>Pos</th><th class="num">Edad</th><th class="num">OVR</th><th class="num">Altura</th><th class="num">Salario</th><th></th></tr></thead><tbody>');
     for (var i = 0; i < roster.length; i++) {
       var p = roster[i];
-      var sal = p.contract && p.contract.salaries ? p.contract.salaries["2026-27"] : 0;
-      html.push('<tr><td><strong>' + p.name + '</strong>' + (p.id === c.playerId ? ' <span class="pill pill-accent">Tú</span>' : '') + '</td>' +
+      var sal = p.contract && p.contract.salaries ? p.contract.salaries["2026-27"] : ((p.contract && p.contract.salaryAnnual) ? p.contract.salaryAnnual / 1e6 : 0);
+      html.push('<tr><td><button class="btn btn-ghost btn-sm" style="padding:4px 6px;min-height:44px;text-align:left" data-pm-id="' + p.id + '" type="button"><strong>' + CD.ui.escapeHtml(p.name) + '</strong></button>' + (p.id === c.playerId ? ' <span class="pill pill-accent">Tú</span>' : '') + '</td>' +
         '<td>' + p.pos + '</td><td class="num">' + p.age + '</td><td class="num">' + p.ovr + '</td>' +
-        '<td class="num">' + p.heightCm + ' cm</td><td class="num">$' + sal.toFixed(1) + 'M</td></tr>');
+        '<td class="num">' + p.heightCm + ' cm</td><td class="num">$' + sal.toFixed(1) + 'M</td>' +
+        '<td><button class="btn btn-sm" data-cmp-id="' + p.id + '" type="button">⚖️</button></td></tr>');
     }
     html.push('</tbody></table></div>');
     root.innerHTML = html.join("");
+    var rcBtn = document.getElementById("roster-compare-btn");
+    if (rcBtn && CD.ui.comparator) rcBtn.addEventListener("click", function () { CD.ui.comparator.open(c.playerId, null, rcBtn); });
+    var cmpBtns = root.querySelectorAll("[data-cmp-id]");
+    for (var ci = 0; ci < cmpBtns.length; ci++) {
+      cmpBtns[ci].addEventListener("click", function (ev) {
+        if (CD.ui.comparator) CD.ui.comparator.open(c.playerId, ev.currentTarget.getAttribute("data-cmp-id"), ev.currentTarget);
+      });
+    }
+    var pmBtns = root.querySelectorAll("[data-pm-id]");
+    for (var pmi = 0; pmi < pmBtns.length; pmi++) {
+      pmBtns[pmi].addEventListener("click", function (ev) {
+        if (CD.ui.playerModal) CD.ui.playerModal.open(ev.currentTarget.getAttribute("data-pm-id"), ev.currentTarget);
+      });
+    }
   });
 
   // --- EDITOR DE DATOS (Fase 3 + Fase 8: Jugadores y Rondas de Draft 2027-2029) ---
@@ -1198,19 +1584,23 @@ CD.ui.registerScreens = function () {
     renderEditor();
   });
 
-  // --- ESTADÍSTICAS, LÍDERES, PREMIOS E HISTORIA (Fase 4) ---
+  // --- ESTADÍSTICAS, LÍDERES, PREMIOS, RÉCORDS Y TROFEOS (Fase 4 + Pack 4) ---
   CD.router.register("stats", function (root, params) {
     var activeTab = (params && params.tab) || "season";
+    var recordScope = "league";
+    var trophyCat = "Todas";
     var season = CD.engine.season ? CD.engine.season.ensureActiveSeason() : null;
 
     function renderStats() {
       var g = CD.match.core.getGame();
-      var html = ['<div class="page-header"><h2 class="page-title">Estadísticas y Premios</h2></div>'];
+      var achProg = (CD.career && CD.career.achievements && CD.career.achievements.getProgress) ? CD.career.achievements.getProgress() : { unlocked: 0, total: 30 };
+      var html = ['<div class="page-header"><h2 class="page-title">Estadísticas y Trofeos</h2></div>'];
       html.push('<div class="flex gap-8 flex-wrap mb-8">' +
         '<button class="btn btn-sm ' + (activeTab === "match" ? "btn-primary" : "") + '" data-stat-tab="match" type="button">Partido</button>' +
         '<button class="btn btn-sm ' + (activeTab === "season" ? "btn-primary" : "") + '" data-stat-tab="season" type="button">Temporada</button>' +
         '<button class="btn btn-sm ' + (activeTab === "awards" ? "btn-primary" : "") + '" data-stat-tab="awards" type="button">Premios</button>' +
-        '<button class="btn btn-sm ' + (activeTab === "records" ? "btn-primary" : "") + '" data-stat-tab="records" type="button">Récords / Historia</button>' +
+        '<button class="btn btn-sm ' + (activeTab === "records" ? "btn-primary" : "") + '" data-stat-tab="records" type="button">Récords</button>' +
+        '<button class="btn btn-sm ' + (activeTab === "trophies" ? "btn-primary" : "") + '" data-stat-tab="trophies" type="button">🏆 Trofeos (' + achProg.unlocked + '/' + achProg.total + ')</button>' +
         '</div>');
 
       if (activeTab === "match") {
@@ -1271,6 +1661,43 @@ CD.ui.registerScreens = function () {
           html.push('</tbody></table>');
         }
         html.push('</div>');
+        if (CD.ui.playerModal && CD.state.career) {
+          var evPts = [];
+          var lhArr = (CD.state.career.leagueHistory || []).slice().reverse();
+          for (var ei = 0; ei < lhArr.length; ei++) {
+            var eRow = lhArr[ei];
+            var uAvg = eRow.userStatsAvg || {};
+            evPts.push({ label: eRow.season, ovr: eRow.userOvr || 75, ppg: uAvg.pts || 0, apg: uAvg.ast || 0, rpg: uAvg.reb || 0, ts: uAvg.fgPct || 0 });
+          }
+          var curLine = season && season.playerStats && season.playerStats[CD.state.career.playerId];
+          if (curLine && curLine.gp > 0) {
+            var advC = CD.engine.stats.calcAdvancedMetrics(curLine);
+            evPts.push({ label: season.label, ovr: CD.state.career.ovr || 75, ppg: Number((curLine.pts / curLine.gp).toFixed(1)), apg: Number((curLine.ast / curLine.gp).toFixed(1)), rpg: Number((curLine.reb / curLine.gp).toFixed(1)), ts: advC.ts || 0 });
+          }
+          html.push('<div class="card"><div class="flex justify-between items-center flex-wrap gap-8 mb-8">' +
+            '<div class="card-title" style="margin:0">📈 Evolución de Carrera (SVG)</div>' +
+            '<select id="evo-metric-sel" class="select" style="width:auto;min-height:44px">' +
+            [["ovr", "OVR"], ["ppg", "PPG"], ["apg", "APG"], ["rpg", "RPG"], ["ts", "TS%"]].map(function (m) {
+              return '<option value="' + m[0] + '">' + m[1] + '</option>';
+            }).join("") + '</select></div>' +
+            '<div id="evo-svg-wrap">' + CD.ui.playerModal.renderEvolutionSvg(evPts, "ovr") + '</div></div>');
+        }
+        var lHist = (CD.state.career && Array.isArray(CD.state.career.leagueHistory)) ? CD.state.career.leagueHistory : [];
+        if (lHist.length) {
+          html.push('<div class="card table-wrap"><div class="card-title">Historial compacto de Carrera (' + lHist.length + ' temp.)</div>' +
+            '<table><thead><tr><th>Temp.</th><th>Camp.</th><th>Equipo</th><th>Récord</th><th class="num">OVR</th><th class="num">PTS</th><th class="num">REB</th><th class="num">AST</th></tr></thead><tbody>');
+          for (var lh = 0; lh < lHist.length; lh++) {
+            var lr = lHist[lh];
+            var ua = lr.userStatsAvg;
+            html.push('<tr><td>' + lr.season + '</td><td><strong>' + (lr.championTeamId || "-") + '</strong></td><td>' + lr.userTeamId + '</td><td>' + lr.userRecord + '</td><td class="num">' + lr.userOvr + '</td>' +
+              '<td class="num">' + (ua ? ua.pts : "-") + '</td><td class="num">' + (ua ? ua.reb : "-") + '</td><td class="num">' + (ua ? ua.ast : "-") + '</td></tr>');
+          }
+          html.push('</tbody></table></div>');
+        }
+        var hof = (CD.state.career && Array.isArray(CD.state.career.hallOfFame)) ? CD.state.career.hallOfFame : [];
+        html.push('<div class="card"><div class="card-title">🏆 Salón de la Fama (' + hof.length + ')</div>' +
+          (hof.length ? hof.map(function (hf) { return '<div style="padding:4px 0;font-size:13px"><strong>' + CD.ui.escapeHtml(hf.name) + '</strong> (' + hf.teamId + ', ' + hf.year + ') — Puntuación: ' + hf.score + '</div>'; }).join("") : '<p class="muted">Sin inducidos todavía (umbral: 100 pts de legado).</p>') +
+          '</div>');
       } else if (activeTab === "awards") {
         var aw = season && season.awards;
         html.push('<div class="card"><div class="card-title">Premios ' + (season ? season.label : "") + '</div>');
@@ -1295,6 +1722,15 @@ CD.ui.registerScreens = function () {
             }
             html.push('</div>');
           }
+          if (aw.allDefensive && aw.allDefensive.length) {
+            html.push('<div class="grid grid-2 mt-12">');
+            html.push('<div class="manage-section"><strong>Quinteto Defensivo</strong><div class="muted" style="font-size:12px;margin-top:4px">' +
+              aw.allDefensive.map(function (pl) { return pl.pos + ' · ' + pl.name + ' (' + pl.teamId + ')'; }).join("<br>") + '</div></div>');
+            html.push('<div class="manage-section"><strong>Quinteto de Novatos (All-Rookie)</strong><div class="muted" style="font-size:12px;margin-top:4px">' +
+              (aw.allRookie || []).map(function (pl) { return pl.pos + ' · ' + pl.name + ' (' + pl.teamId + ')'; }).join("<br>") + '</div></div>');
+            html.push('</div>');
+          }
+          html.push('<div class="mt-12"><button id="aw-open-card" class="btn btn-primary btn-sm" type="button">🖼️ Tarjeta PNG de Temporada / Campeón</button></div>');
         }
         html.push('</div>');
 
@@ -1304,9 +1740,74 @@ CD.ui.registerScreens = function () {
           html.push('<div style="padding:5px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:13px"><strong>' + crit[ci].title + ':</strong> <span class="muted">' + crit[ci].desc + '</span></div>');
         }
         html.push('</div>');
+        var lHist = (CD.state.career && Array.isArray(CD.state.career.leagueHistory)) ? CD.state.career.leagueHistory : [];
+        if (lHist.length) {
+          html.push('<div class="card table-wrap"><div class="card-title">Historial compacto de Carrera (' + lHist.length + ' temp.)</div>' +
+            '<table><thead><tr><th>Temp.</th><th>Camp.</th><th>Equipo</th><th>Récord</th><th class="num">OVR</th><th class="num">PTS</th><th class="num">REB</th><th class="num">AST</th></tr></thead><tbody>');
+          for (var lh = 0; lh < lHist.length; lh++) {
+            var lr = lHist[lh];
+            var ua = lr.userStatsAvg;
+            html.push('<tr><td>' + lr.season + '</td><td><strong>' + (lr.championTeamId || "-") + '</strong></td><td>' + lr.userTeamId + '</td><td>' + lr.userRecord + '</td><td class="num">' + lr.userOvr + '</td>' +
+              '<td class="num">' + (ua ? ua.pts : "-") + '</td><td class="num">' + (ua ? ua.reb : "-") + '</td><td class="num">' + (ua ? ua.ast : "-") + '</td></tr>');
+          }
+          html.push('</tbody></table></div>');
+        }
+        var hof = (CD.state.career && Array.isArray(CD.state.career.hallOfFame)) ? CD.state.career.hallOfFame : [];
+        html.push('<div class="card"><div class="card-title">🏆 Salón de la Fama (' + hof.length + ')</div>' +
+          (hof.length ? hof.map(function (hf) { return '<div style="padding:4px 0;font-size:13px"><strong>' + CD.ui.escapeHtml(hf.name) + '</strong> (' + hf.teamId + ', ' + hf.year + ') — Puntuación: ' + hf.score + '</div>'; }).join("") : '<p class="muted">Sin inducidos todavía (umbral: 100 pts de legado).</p>') +
+          '</div>');
+      } else if (activeTab === "trophies") {
+        var A = CD.career && CD.career.achievements;
+        var cats = ["Todas"].concat((A && A.CATEGORIES) || []);
+        html.push('<div class="card"><div class="flex justify-between items-center flex-wrap gap-8 mb-8">' +
+          '<div class="card-title" style="margin:0">🏆 Sala de Trofeos (' + achProg.unlocked + ' / ' + achProg.total + ')</div></div>' +
+          '<div class="flex gap-8 flex-wrap mb-8">' +
+          cats.map(function (ct) {
+            return '<button class="btn btn-sm ' + (trophyCat === ct ? "btn-primary" : "") + '" data-trophy-cat="' + CD.ui.escapeHtml(ct) + '" type="button">' + CD.ui.escapeHtml(ct) + '</button>';
+          }).join("") + '</div><div class="achievements-grid">');
+        var list = A ? A.listAll(trophyCat) : [];
+        for (var ai = 0; ai < list.length; ai++) {
+          var ac = list[ai];
+          html.push('<div class="ach-card' + (ac.unlocked ? ' unlocked' : '') + '">' +
+            '<div class="ach-icon">' + ac.icon + '</div>' +
+            '<div><div style="font-weight:700;font-size:13px">' + CD.ui.escapeHtml(ac.title) + (ac.unlocked ? ' ✓' : '') + '</div>' +
+            '<div class="muted" style="font-size:11px">' + CD.ui.escapeHtml(ac.desc) + '</div>' +
+            (ac.unlocked && ac.record ? '<div style="font-size:10px;color:#2ec27e;margin-top:2px">' + CD.ui.escapeHtml(ac.record.season || "") + '</div>' : '') +
+            '</div></div>');
+        }
+        html.push('</div></div>');
       } else {
+        var rb = (CD.state.career && CD.state.career.recordBook) || (CD.career && CD.career.achievements ? CD.career.achievements.createDefaultRecordBook() : null);
+        var myTid = (CD.state.career && CD.state.career.teamId) || "MIA";
+        html.push('<div class="flex gap-8 flex-wrap mb-8">' +
+          [["league", "Liga"], ["franchise", "Franquicia (" + myTid + ")"], ["personal", "Personales"]].map(function (sc) {
+            return '<button class="btn btn-sm ' + (recordScope === sc[0] ? "btn-primary" : "") + '" data-rec-scope="' + sc[0] + '" type="button">' + sc[1] + '</button>';
+          }).join("") + '</div>');
+
+        if (rb && recordScope === "league") {
+          var lg = rb.league;
+          html.push('<div class="card"><div class="card-title">Libro de Récords — Liga</div>' +
+            '<div style="font-size:13px">' +
+            '<p><strong>Un partido:</strong> ' + lg.game.pts.val + ' PTS (' + lg.game.pts.holder + ') · ' + lg.game.reb.val + ' REB · ' + lg.game.ast.val + ' AST · ' + lg.game.tpm.val + ' 3PM · ' + lg.game.stl.val + ' STL · ' + lg.game.blk.val + ' BLK · ' + lg.game.tpContest.val + ' Triples</p>' +
+            '<p><strong>Temporada (82j):</strong> ' + lg.season.pts.val + ' PTS · ' + lg.season.reb.val + ' REB · ' + lg.season.ast.val + ' AST · ' + lg.season.tpm.val + ' 3PM</p>' +
+            '<p><strong>Carrera:</strong> ' + lg.career.pts.val + ' PTS · ' + lg.career.reb.val + ' REB · ' + lg.career.ast.val + ' AST · ' + lg.career.tpm.val + ' 3PM · ' + lg.career.rings.val + ' Anillos · ' + lg.career.mvps.val + ' MVPs</p>' +
+            '</div></div>');
+        } else if (rb && recordScope === "franchise") {
+          var fr = rb.franchise[myTid];
+          html.push('<div class="card"><div class="card-title">Libro de Récords — Franquicia ' + myTid + '</div>' +
+            (fr ? '<div style="font-size:13px"><p><strong>Un partido:</strong> ' + fr.game.pts.val + ' PTS · ' + fr.game.reb.val + ' REB · ' + fr.game.ast.val + ' AST · ' + fr.game.tpm.val + ' 3PM · ' + fr.game.stl.val + ' STL · ' + fr.game.blk.val + ' BLK</p></div>'
+              : '<p class="muted">Juega partidos oficiales con ' + myTid + ' para registrar topes de franquicia.</p>') + '</div>');
+        } else if (rb) {
+          var pr = rb.personal;
+          html.push('<div class="card"><div class="card-title">Libro de Récords — Personales</div>' +
+            '<div style="font-size:13px">' +
+            '<p><strong>Un partido:</strong> ' + (pr.game.pts || 0) + ' PTS · ' + (pr.game.reb || 0) + ' REB · ' + (pr.game.ast || 0) + ' AST · ' + (pr.game.tpm || 0) + ' 3PM · ' + (pr.game.stl || 0) + ' STL · ' + (pr.game.blk || 0) + ' BLK</p>' +
+            '<p><strong>Temporada:</strong> ' + (pr.season.pts || 0) + ' PTS · ' + (pr.season.reb || 0) + ' REB · ' + (pr.season.ast || 0) + ' AST · ' + (pr.season.tpm || 0) + ' 3PM</p>' +
+            '<p><strong>Carrera:</strong> ' + (pr.career.pts || 0) + ' PTS · ' + (pr.career.rings || 0) + ' Anillos · ' + (pr.career.mvps || 0) + ' MVPs · Concurso Triples: ' + (pr.tpContest || 0) + ' PTS</p>' +
+            '</div></div>');
+        }
         var rec = (season && season.records) || CD.engine.stats.emptyRecords();
-        html.push('<div class="card"><div class="card-title">Récords registrados</div>' +
+        html.push('<div class="card"><div class="card-title">Récords de la temporada actual</div>' +
           '<div style="font-size:13px">' +
           '<p>• Máx. PTS partido: <strong>' + rec.maxPtsGame.val + '</strong> — ' + rec.maxPtsGame.name + ' (' + rec.maxPtsGame.teamId + ', ' + rec.maxPtsGame.season + ')</p>' +
           '<p>• Máx. REB partido: <strong>' + rec.maxRebGame.val + '</strong> — ' + rec.maxRebGame.name + ' (' + rec.maxRebGame.teamId + ')</p>' +
@@ -1328,12 +1829,56 @@ CD.ui.registerScreens = function () {
           html.push('</tbody></table>');
         }
         html.push('</div>');
+        var lHist = (CD.state.career && Array.isArray(CD.state.career.leagueHistory)) ? CD.state.career.leagueHistory : [];
+        if (lHist.length) {
+          html.push('<div class="card table-wrap"><div class="card-title">Historial compacto de Carrera (' + lHist.length + ' temp.)</div>' +
+            '<table><thead><tr><th>Temp.</th><th>Camp.</th><th>Equipo</th><th>Récord</th><th class="num">OVR</th><th class="num">PTS</th><th class="num">REB</th><th class="num">AST</th></tr></thead><tbody>');
+          for (var lh = 0; lh < lHist.length; lh++) {
+            var lr = lHist[lh];
+            var ua = lr.userStatsAvg;
+            html.push('<tr><td>' + lr.season + '</td><td><strong>' + (lr.championTeamId || "-") + '</strong></td><td>' + lr.userTeamId + '</td><td>' + lr.userRecord + '</td><td class="num">' + lr.userOvr + '</td>' +
+              '<td class="num">' + (ua ? ua.pts : "-") + '</td><td class="num">' + (ua ? ua.reb : "-") + '</td><td class="num">' + (ua ? ua.ast : "-") + '</td></tr>');
+          }
+          html.push('</tbody></table></div>');
+        }
+        var hof = (CD.state.career && Array.isArray(CD.state.career.hallOfFame)) ? CD.state.career.hallOfFame : [];
+        html.push('<div class="card"><div class="card-title">🏆 Salón de la Fama (' + hof.length + ')</div>' +
+          (hof.length ? hof.map(function (hf) { return '<div style="padding:4px 0;font-size:13px"><strong>' + CD.ui.escapeHtml(hf.name) + '</strong> (' + hf.teamId + ', ' + hf.year + ') — Puntuación: ' + hf.score + '</div>'; }).join("") : '<p class="muted">Sin inducidos todavía (umbral: 100 pts de legado).</p>') +
+          '</div>');
       }
 
       root.innerHTML = html.join("");
       var tbs = root.querySelectorAll("[data-stat-tab]");
       for (var tbIdx = 0; tbIdx < tbs.length; tbIdx++) {
         tbs[tbIdx].addEventListener("click", function (ev) { activeTab = ev.currentTarget.getAttribute("data-stat-tab"); renderStats(); });
+      }
+      var rbs = root.querySelectorAll("[data-rec-scope]");
+      for (var rbIdx = 0; rbIdx < rbs.length; rbIdx++) {
+        rbs[rbIdx].addEventListener("click", function (ev) { recordScope = ev.currentTarget.getAttribute("data-rec-scope"); renderStats(); });
+      }
+      var tcs = root.querySelectorAll("[data-trophy-cat]");
+      for (var tcIdx = 0; tcIdx < tcs.length; tcIdx++) {
+        tcs[tcIdx].addEventListener("click", function (ev) { trophyCat = ev.currentTarget.getAttribute("data-trophy-cat"); renderStats(); });
+      }
+      var awCardBtn = document.getElementById("aw-open-card");
+      if (awCardBtn && CD.ui.playerCard) awCardBtn.addEventListener("click", function () { CD.ui.playerCard.open("champion", awCardBtn); });
+      var evoSel = document.getElementById("evo-metric-sel");
+      if (evoSel && CD.ui.playerModal && CD.state.career) {
+        evoSel.addEventListener("change", function () {
+          var pts = [];
+          var arr = (CD.state.career.leagueHistory || []).slice().reverse();
+          arr.forEach(function (er) {
+            var ua = er.userStatsAvg || {};
+            pts.push({ label: er.season, ovr: er.userOvr || 75, ppg: ua.pts || 0, apg: ua.ast || 0, rpg: ua.reb || 0, ts: ua.fgPct || 0 });
+          });
+          var cl = season && season.playerStats && season.playerStats[CD.state.career.playerId];
+          if (cl && cl.gp > 0) {
+            var ac = CD.engine.stats.calcAdvancedMetrics(cl);
+            pts.push({ label: season.label, ovr: CD.state.career.ovr || 75, ppg: Number((cl.pts / cl.gp).toFixed(1)), apg: Number((cl.ast / cl.gp).toFixed(1)), rpg: Number((cl.reb / cl.gp).toFixed(1)), ts: ac.ts || 0 });
+          }
+          var wrap = document.getElementById("evo-svg-wrap");
+          if (wrap) wrap.innerHTML = CD.ui.playerModal.renderEvolutionSvg(pts, evoSel.value);
+        });
       }
     }
     renderStats();
@@ -1369,19 +1914,57 @@ CD.ui.registerScreens = function () {
     html.push('<div class="field"><label class="flex items-center gap-8"><input id="set-assist" type="checkbox"' + (st.timingAssist ? " checked" : "") + '> Asistencia de timing (ventana verde ampliada)</label></div>');
     html.push('<div class="field"><label class="flex items-center gap-8"><input id="set-autosub" type="checkbox"' + (st.autoSubUser ? " checked" : "") + '> Permitir que la auto-rotación siente a mi jugador</label></div>');
     html.push('<div class="field"><label class="flex items-center gap-8"><input id="set-sound" type="checkbox"' + (st.soundEnabled !== false ? " checked" : "") + '> Efectos de sonido (Web Audio API)</label></div>');
+    html.push('<div class="field"><label class="flex items-center gap-8"><input id="set-coach" type="checkbox"' + (st.coachMode ? " checked" : "") + '> Modo Entrenador por defecto (IA resuelve el timing)</label></div>');
+    html.push('<div class="field"><label for="set-court-theme">Tema de cancha 2D (5 duelas)</label><select id="set-court-theme" class="select">' +
+      [["classic_wood", "Madera Clásica"], ["light_maple", "Arce Claro"], ["neon_night", "Noche Neón"], ["street_asphalt", "Asfalto Callejero"], ["cup_gold", "Copa Dorada"]].map(function (th) {
+        return '<option value="' + th[0] + '"' + ((st.courtTheme || "classic_wood") === th[0] ? " selected" : "") + '>' + th[1] + '</option>';
+      }).join("") + '</select></div>');
+    if (CD.state.career) {
+      var cSt = CD.state.career.style || { jerseyNumber: 23, headband: false, armSleeve: "none" };
+      html.push('<div class="grid grid-3 gap-8 mb-8">' +
+        '<div class="field"><label for="set-jersey">Dorsal (0–99)</label><input id="set-jersey" class="input" type="number" min="0" max="99" value="' + (cSt.jerseyNumber !== undefined ? cSt.jerseyNumber : 23) + '"></div>' +
+        '<div class="field"><label for="set-sleeve">Manga</label><select id="set-sleeve" class="select">' +
+        [["none", "Ninguna"], ["left", "Izquierda"], ["right", "Derecha"], ["both", "Ambas"]].map(function (sl) {
+          return '<option value="' + sl[0] + '"' + (cSt.armSleeve === sl[0] ? " selected" : "") + '>' + sl[1] + '</option>';
+        }).join("") + '</select></div>' +
+        '<div class="field"><label class="flex items-center gap-8" style="margin-top:26px"><input id="set-headband" type="checkbox"' + (cSt.headband ? " checked" : "") + '> Cinta</label></div></div>');
+    }
     html.push('<div class="flex gap-8 flex-wrap">' +
       '<button id="set-save" class="btn btn-primary" type="button">Guardar ajustes</button>' +
-      '<button id="set-tutorial" class="btn" type="button">Ver tutorial / guía rápida</button>' +
+      '<button id="set-lab" class="btn" type="button">⏱️ Calibrar tiro</button>' +
+      '<button id="set-tutorial" class="btn" type="button">Ver tutorial de nuevo</button>' +
       '</div>');
     html.push('</div>');
-    html.push('<div class="card mt-12"><div class="card-title">Herramientas de liga</div>' +
+    var bkpInfo = (CD.save && CD.save.getBackupInfo) ? CD.save.getBackupInfo() : null;
+    html.push('<div class="card mt-12"><div class="card-title">Herramientas de liga y respaldo</div>' +
       '<p class="muted mb-8">Edita equipos, atributos, contratos e importa/exporta plantillas JSON.</p>' +
-      '<button id="btn-open-editor" class="btn" type="button">Abrir Editor de plantillas</button></div>');
+      (CD.save && CD.save.getStorageSizeInfo ? (function () {
+        var sz = CD.save.getStorageSizeInfo(CD.state.activeSlot || 1);
+        var scol = sz.status === "danger" ? "#e5484d" : (sz.status === "warn" ? "#f5c518" : "#2ec27e");
+        return '<div class="mb-8" style="font-size:12px">Tamaño del guardado: <strong style="color:' + scol + '">' + sz.kb + ' KB</strong> (meta &lt; 1,500 KB)</div>';
+      })() : '') +
+      '<div class="mb-8 muted" style="font-size:12px">' + (bkpInfo ? ('Último respaldo automático: ' + CD.ui.escapeHtml(bkpInfo.backedUpAt) + ' (' + CD.ui.escapeHtml(bkpInfo.reason) + ')') : 'Sin respaldo automático todavía.') + '</div>' +
+      '<div class="flex gap-8 flex-wrap">' +
+      '<button id="btn-open-editor" class="btn" type="button">Abrir Editor de plantillas</button>' +
+      '<button id="btn-dl-backup" class="btn btn-primary" type="button">Descargar backup .json</button>' +
+      '<button id="btn-restore-backup" class="btn btn-danger" type="button"' + (bkpInfo ? '' : ' disabled') + '>Restaurar último respaldo</button>' +
+      '</div></div>');
+    html.push('<div class="card mt-12"><div class="card-title">Packs y Personalización (Modding JSON)</div>' +
+      '<p class="muted mb-8" style="font-size:12px">Exporta o importa Roster Packs y Clases de Draft (≤ 2 MB, validación estricta y respaldo automático previo).</p>' +
+      '<div class="flex gap-8 flex-wrap">' +
+      '<button id="btn-mod-exp-roster" class="btn btn-sm" type="button">Exportar Roster Pack</button>' +
+      '<button id="btn-mod-imp-roster" class="btn btn-sm btn-primary" type="button">Importar Roster Pack</button>' +
+      '<button id="btn-mod-exp-draft" class="btn btn-sm" type="button">Exportar Draft Class</button>' +
+      '<button id="btn-mod-imp-draft" class="btn btn-sm btn-primary" type="button">Importar Draft Class</button>' +
+      '</div></div>');
     html.push('<div class="card mt-12"><div class="card-title">Diagnóstico QA (Simulador aislado)</div>' +
-      '<p class="muted mb-8">Ejecuta 100 partidos clonados (25 por dificultad) o 100 temporadas completas de 82 partidos + Playoffs sin tocar tu partida guardada.</p>' +
+      '<p class="muted mb-8">Ejecuta 100 partidos clonados, 10 temporadas seguidas (liga 12 equipos) o 100 temporadas (30 equipos) sin tocar tu partida guardada.</p>' +
       '<div class="flex gap-8 flex-wrap">' +
       '<button id="btn-qa-run" class="btn btn-success" type="button">Diagnóstico: Simular 100 partidos</button>' +
-      '<button id="btn-qa-100s" class="btn btn-primary" type="button">Depuración: Simular 100 temporadas</button>' +
+      '<button id="btn-qa-10s" class="btn btn-primary" type="button">Diagnóstico: Simular 10 temporadas</button>' +
+      '<button id="btn-qa-100s" class="btn" type="button">Depuración: Simular 100 temporadas</button>' +
+      '<button id="btn-qa-health" class="btn btn-primary" type="button">Chequeo integral v1.0</button>' +
+      '<button id="btn-qa-export-txt" class="btn hidden" type="button">Exportar diagnóstico (.txt)</button>' +
       '<button id="btn-qa-cancel" class="btn btn-danger hidden" type="button">Cancelar</button>' +
       '<button id="btn-qa-copy" class="btn hidden" type="button">Copiar informe</button>' +
       '</div>' +
@@ -1392,11 +1975,38 @@ CD.ui.registerScreens = function () {
 
     var lastReportText = "";
     var runBtn = document.getElementById("btn-qa-run");
+    var run10sBtn = document.getElementById("btn-qa-10s");
     var run100sBtn = document.getElementById("btn-qa-100s");
     var cancelBtn = document.getElementById("btn-qa-cancel");
     var copyBtn = document.getElementById("btn-qa-copy");
     var progEl = document.getElementById("qa-progress");
     var repEl = document.getElementById("qa-report");
+
+    if (run10sBtn && CD.qa && CD.qa.seasons) {
+      run10sBtn.addEventListener("click", function () {
+        run10sBtn.disabled = true;
+        if (runBtn) runBtn.disabled = true;
+        if (run100sBtn) run100sBtn.disabled = true;
+        cancelBtn.classList.remove("hidden");
+        copyBtn.classList.add("hidden");
+        repEl.classList.add("hidden");
+        progEl.textContent = "Temporada 0 / 10...";
+        CD.qa.seasons.run10({
+          onProgress: function (done, total) { progEl.textContent = "Temporada " + done + " / " + total + "..."; },
+          onDone: function (report) {
+            run10sBtn.disabled = false;
+            if (runBtn) runBtn.disabled = false;
+            if (run100sBtn) run100sBtn.disabled = false;
+            cancelBtn.classList.add("hidden");
+            lastReportText = CD.qa.seasons.formatReportText(report);
+            progEl.textContent = "Completado: " + report.passed + "/" + report.years + " temporadas en " + report.elapsedMs + " ms.";
+            repEl.textContent = lastReportText;
+            repEl.classList.remove("hidden");
+            copyBtn.classList.remove("hidden");
+          }
+        });
+      });
+    }
 
     if (run100sBtn && CD.engine && CD.engine.season) {
       run100sBtn.addEventListener("click", function () {
@@ -1452,6 +2062,7 @@ CD.ui.registerScreens = function () {
       });
       cancelBtn.addEventListener("click", function () {
         CD.qa.simulator.cancel();
+        if (CD.qa && CD.qa.seasons) CD.qa.seasons.cancel();
         if (CD.engine && CD.engine.season) CD.engine.season.cancelDebug100();
       });
       copyBtn.addEventListener("click", function () {
@@ -1467,8 +2078,57 @@ CD.ui.registerScreens = function () {
 
     var tutBtn = document.getElementById("set-tutorial");
     if (tutBtn) tutBtn.addEventListener("click", function () { if (CD.ui.showTutorialModal) CD.ui.showTutorialModal(); });
+    var setLabBtn = document.getElementById("set-lab");
+    if (setLabBtn) setLabBtn.addEventListener("click", function () { CD.router.go("timingLab"); });
+    var hcBtn = document.getElementById("btn-qa-health");
+    var expTxtBtn = document.getElementById("btn-qa-export-txt");
+    if (hcBtn && CD.qa && CD.qa.healthCheck) {
+      hcBtn.addEventListener("click", function () {
+        var res = CD.qa.healthCheck.run();
+        lastReportText = CD.qa.healthCheck.formatReportText(res);
+        progEl.textContent = "Chequeo integral v1.0: " + (res.ok ? "APROBADO" : "CON OBSERVACIONES") + " (" + res.sizeKb + " KB)";
+        repEl.textContent = lastReportText;
+        repEl.classList.remove("hidden");
+        copyBtn.classList.remove("hidden");
+        if (expTxtBtn) expTxtBtn.classList.remove("hidden");
+      });
+    }
+    if (expTxtBtn) {
+      expTxtBtn.addEventListener("click", function () {
+        try {
+          var blob = new Blob([lastReportText || "Sin informe"], { type: "text/plain" });
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = "court-destiny-qa-report.txt";
+          a.click();
+          URL.revokeObjectURL(a.href);
+          CD.ui.toast("Diagnóstico .txt descargado");
+        } catch (e) {
+          CD.ui.toast("No se pudo descargar el archivo .txt");
+        }
+      });
+    }
     var openEdBtn = document.getElementById("btn-open-editor");
     if (openEdBtn) openEdBtn.addEventListener("click", function () { CD.router.go("rosterEditor"); });
+    var dlBkpBtn = document.getElementById("btn-dl-backup");
+    if (dlBkpBtn && CD.save) dlBkpBtn.addEventListener("click", function () {
+      CD.ui.toast(CD.save.downloadBackupJson() ? "Backup descargado" : "No hay partida para descargar");
+    });
+    var rstBkpBtn = document.getElementById("btn-restore-backup");
+    if (rstBkpBtn && CD.save && CD.ui.confirmModal) rstBkpBtn.addEventListener("click", function () {
+      CD.ui.confirmModal({
+        title: "Restaurar último respaldo",
+        body: "Esto sobrescribirá la ranura activa con el respaldo automático guardado en localStorage. ¿Deseas continuar?",
+        confirmLabel: "Restaurar",
+        cancelLabel: "Cancelar",
+        triggerEl: rstBkpBtn,
+        onConfirm: function () {
+          var rr = CD.save.restoreLastBackup(CD.state.activeSlot || 1);
+          if (rr.ok) { CD.initCareerSystems(); CD.ui.toast("Respaldo restaurado en ranura " + rr.slot); CD.router.go("hub"); }
+          else CD.ui.toast(rr.error || "No se pudo restaurar");
+        }
+      });
+    });
     document.getElementById("set-save").addEventListener("click", function () {
       CD.state.settings.difficulty = document.getElementById("set-diff").value || "pro";
       CD.state.settings.quarterMinutes = Number(document.getElementById("set-qmin").value) || 3;
@@ -1480,10 +2140,69 @@ CD.ui.registerScreens = function () {
       CD.state.settings.autoSubUser = !!document.getElementById("set-autosub").checked;
       var sndEl = document.getElementById("set-sound");
       if (sndEl) CD.state.settings.soundEnabled = !!sndEl.checked;
+      var coachEl = document.getElementById("set-coach");
+      if (coachEl) CD.state.settings.coachMode = !!coachEl.checked;
+      var ctEl = document.getElementById("set-court-theme");
+      if (ctEl) CD.state.settings.courtTheme = ctEl.value || "classic_wood";
+      if (CD.state.career) {
+        var jEl = document.getElementById("set-jersey");
+        var slEl = document.getElementById("set-sleeve");
+        var hbEl = document.getElementById("set-headband");
+        CD.state.career.style = {
+          jerseyNumber: jEl ? Math.max(0, Math.min(99, Math.floor(Number(jEl.value) || 0))) : 23,
+          armSleeve: slEl ? slEl.value : "none",
+          headband: !!(hbEl && hbEl.checked)
+        };
+      }
       if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
       if (CD.audio && CD.audio.play) CD.audio.play("click");
       CD.ui.toast("Ajustes guardados");
     });
+
+    if (CD.modding) {
+      var dlText = function (txt, fname) {
+        try {
+          var b = new Blob([txt], { type: "application/json" });
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(b);
+          a.download = fname;
+          a.click();
+          URL.revokeObjectURL(a.href);
+        } catch (e) {}
+      };
+      var expR = document.getElementById("btn-mod-exp-roster");
+      if (expR) expR.addEventListener("click", function () { dlText(CD.modding.exportRosterPack(), "court-destiny-roster-pack.json"); CD.ui.toast("Roster Pack exportado"); });
+      var expD = document.getElementById("btn-mod-exp-draft");
+      if (expD) expD.addEventListener("click", function () { dlText(CD.modding.exportDraftClass(), "court-destiny-draft-class.json"); CD.ui.toast("Draft Class exportada"); });
+      var impR = document.getElementById("btn-mod-imp-roster");
+      if (impR) impR.addEventListener("click", function () {
+        var inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/json";
+        inp.addEventListener("change", function () {
+          var f = inp.files && inp.files[0]; if (!f) return;
+          var rd = new FileReader();
+          rd.onload = function () {
+            var res = CD.modding.applyRosterPack(String(rd.result || ""));
+            CD.ui.toast(res.ok ? ("Pack aplicado: " + res.applied + " jugadores (" + res.teamCount + " eq.)") : res.error);
+          };
+          rd.readAsText(f);
+        });
+        inp.click();
+      });
+      var impD = document.getElementById("btn-mod-imp-draft");
+      if (impD) impD.addEventListener("click", function () {
+        var inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/json";
+        inp.addEventListener("change", function () {
+          var f = inp.files && inp.files[0]; if (!f) return;
+          var rd = new FileReader();
+          rd.onload = function () {
+            var res = CD.modding.applyDraftClass(String(rd.result || ""));
+            CD.ui.toast(res.ok ? ("Clase de Draft importada: " + res.count + " prospectos") : res.error);
+          };
+          rd.readAsText(f);
+        });
+        inp.click();
+      });
+    }
   });
 
   // --- MERCADO (Fase 6: Contratos, Tope/Aprons, Traspasos, FA, Waivers/10d y Draft) ---
@@ -1727,7 +2446,8 @@ CD.ui.registerScreens = function () {
           html.push('<tr><td><strong>' + CD.ui.escapeHtml(fap.name) + '</strong></td><td>' + fap.pos + '</td><td class="num">' + fap.age + '</td><td class="num">' + fap.ovr + '</td>' +
             '<td class="num">$' + C.getMarketSalary(fap).toFixed(1) + 'M</td>' +
             '<td class="flex gap-8"><button class="btn btn-sm btn-primary" data-fa-sign="' + fap.id + '" data-fa-type="standard" type="button"' + (isFA ? ' disabled' : '') + '>Firmar</button>' +
-            '<button class="btn btn-sm" data-fa-sign="' + fap.id + '" data-fa-type="tenDay" type="button"' + (isFA || !tenDayOk ? ' disabled' : '') + '>10d</button></td></tr>');
+            '<button class="btn btn-sm" data-fa-sign="' + fap.id + '" data-fa-type="tenDay" type="button"' + (isFA || !tenDayOk ? ' disabled' : '') + '>10d</button>' +
+            '<button class="btn btn-sm" data-mkt-cmp="' + fap.id + '" type="button">⚖️</button></td></tr>');
         }
         html.push('</tbody></table></div>');
       } else if (activeTab === "waivers") {
@@ -1748,6 +2468,22 @@ CD.ui.registerScreens = function () {
           html.push('</div>');
         }
         html.push('</div>');
+        var lHist = (CD.state.career && Array.isArray(CD.state.career.leagueHistory)) ? CD.state.career.leagueHistory : [];
+        if (lHist.length) {
+          html.push('<div class="card table-wrap"><div class="card-title">Historial compacto de Carrera (' + lHist.length + ' temp.)</div>' +
+            '<table><thead><tr><th>Temp.</th><th>Camp.</th><th>Equipo</th><th>Récord</th><th class="num">OVR</th><th class="num">PTS</th><th class="num">REB</th><th class="num">AST</th></tr></thead><tbody>');
+          for (var lh = 0; lh < lHist.length; lh++) {
+            var lr = lHist[lh];
+            var ua = lr.userStatsAvg;
+            html.push('<tr><td>' + lr.season + '</td><td><strong>' + (lr.championTeamId || "-") + '</strong></td><td>' + lr.userTeamId + '</td><td>' + lr.userRecord + '</td><td class="num">' + lr.userOvr + '</td>' +
+              '<td class="num">' + (ua ? ua.pts : "-") + '</td><td class="num">' + (ua ? ua.reb : "-") + '</td><td class="num">' + (ua ? ua.ast : "-") + '</td></tr>');
+          }
+          html.push('</tbody></table></div>');
+        }
+        var hof = (CD.state.career && Array.isArray(CD.state.career.hallOfFame)) ? CD.state.career.hallOfFame : [];
+        html.push('<div class="card"><div class="card-title">🏆 Salón de la Fama (' + hof.length + ')</div>' +
+          (hof.length ? hof.map(function (hf) { return '<div style="padding:4px 0;font-size:13px"><strong>' + CD.ui.escapeHtml(hf.name) + '</strong> (' + hf.teamId + ', ' + hf.year + ') — Puntuación: ' + hf.score + '</div>'; }).join("") : '<p class="muted">Sin inducidos todavía (umbral: 100 pts de legado).</p>') +
+          '</div>');
       } else {
         // Draft
         var draftDone = m.draftDoneYears.indexOf(draftYear) >= 0;
@@ -1755,8 +2491,9 @@ CD.ui.registerScreens = function () {
         var myPicksD = isFA ? [] : T.getTeamPicks(myTeamId);
         html.push('<div class="card"><div class="flex justify-between items-center flex-wrap gap-8">' +
           '<div class="card-title" style="margin:0">Draft ' + draftYear + ' (Clase ficticia)</div>' +
+          '<div class="flex gap-8 flex-wrap"><button class="btn btn-sm" data-mkt-cmp="' + (dc.prospects[0] ? dc.prospects[0].id : '') + '" type="button">⚖️ Comparar</button>' +
           '<button id="btn-run-draft" class="btn btn-primary" type="button"' + (draftDone ? ' disabled' : '') + '>' +
-          (draftDone ? 'Draft ' + draftYear + ' completado' : 'Celebrar Draft ' + draftYear + ' (60 picks)') + '</button></div>' +
+          (draftDone ? 'Draft ' + draftYear + ' completado' : 'Celebrar Draft ' + draftYear + ' (60 picks)') + '</button></div></div>' +
           '<p class="muted mt-8" style="font-size:12px">Orden inverso con lotería ponderada Top 4 y respeto de propiedad de rondas (pickOwners).</p></div>');
 
         if (!isFA) {
@@ -1877,6 +2614,8 @@ CD.ui.registerScreens = function () {
           var drRes = D.runDraft(draftYear);
           CD.ui.toast(drRes.ok ? "Draft " + drRes.year + " completado (" + drRes.count + " picks)" : drRes.error);
           renderMarket();
+        } else if ((b = ev.target.closest("[data-mkt-cmp]"))) {
+          if (CD.ui && CD.ui.comparator) CD.ui.comparator.open(c.playerId, b.getAttribute("data-mkt-cmp") || null, b);
         }
       });
     }
@@ -2254,6 +2993,15 @@ CD.ui.registerScreens = function () {
       }
       html.push('</div></div>');
     }
+    // Pack 3: Inversiones de veterano (salidas para career.funds altos)
+    var canCamp = (c.funds || 0) >= 12000;
+    var canFound = (c.funds || 0) >= 18000;
+    html.push('<div class="card"><div class="card-title">Inversiones de veterano</div><div class="training-grid">' +
+      '<div class="training-card' + (!canCamp ? ' disabled' : '') + '"><div><strong>Campamento de Verano Élite ($12,000)</strong><div class="muted" style="font-size:12px">+1 en Triple e IQ (&lt;96) y +80 XP insignia.</div></div>' +
+      '<button class="btn btn-sm ' + (canCamp ? 'btn-primary' : '') + '" data-vet-inv="summer_camp" type="button"' + (!canCamp ? ' disabled' : '') + '>' + (canCamp ? 'Invertir' : 'Requiere $12,000') + '</button></div>' +
+      '<div class="training-card' + (!canFound ? ' disabled' : '') + '"><div><strong>Fundación Comunitaria ($18,000)</strong><div class="muted" style="font-size:12px">+10 Afición, +8 Medios y +15,000 seguidores.</div></div>' +
+      '<button class="btn btn-sm ' + (canFound ? 'btn-success' : '') + '" data-vet-inv="foundation" type="button"' + (!canFound ? ' disabled' : '') + '>' + (canFound ? 'Invertir' : 'Requiere $18,000') + '</button></div>' +
+      '</div></div>');
   }
 
   function getHeatColor(heat) {
@@ -2393,35 +3141,57 @@ CD.ui.registerScreens = function () {
     if (typeof document === "undefined" || !document.body) return;
     var old = document.getElementById("tutorial-overlay");
     if (old && old.parentNode) old.parentNode.removeChild(old);
+    var returnEl = document.activeElement;
+    var cards = [
+      { title: "1. Bienvenido y controles", text: "En PC usa ratón y la tecla Espacio para soltar tiros; en móvil toca directamente los botones (≥44 px). Todo funciona sin conexión." },
+      { title: "2. Barra de timing y tiros libres", text: "Detén el cursor dentro de la zona verde. Ajusta velocidad o asistencia (timingAssist) y calibra tu tiro en el Timing Lab." },
+      { title: "3. Playbook, reloj y Teammate Grade", text: "Elige jugadas, vigila 24s/14s y fatiga. Tu Nota de Compañero (F → A+) multiplica tu XP y cambia las relaciones con coach y vestuario." },
+      { title: "4. Carrera semanal (5 AP)", text: "Invierte AP en entrenamiento, descanso, video o prensa. Gestiona relaciones, patrocinios, agente, rumores, eventos y Diario." },
+      { title: "5. Modos extra y respaldos", text: "Prueba Momentos clave, Blacktop 3v3, Concurso de Triples, Timing Lab, Sala de Trofeos (30 logros) y respaldos automáticos JSON." }
+    ];
+    var idx = 0;
     var ov = document.createElement("div");
     ov.id = "tutorial-overlay";
     ov.className = "tutorial-overlay";
     ov.setAttribute("role", "dialog");
     ov.setAttribute("aria-modal", "true");
-    ov.setAttribute("aria-labelledby", "tutorial-title");
-    ov.innerHTML = '<div class="tutorial-card">' +
-      '<h3 id="tutorial-title" class="page-title" style="font-size:20px">Guía rápida — Court Destiny</h3>' +
-      '<p class="muted" style="font-size:13px">Todo lo esencial para tu carrera en 1 minuto:</p>' +
-      '<div class="tutorial-list">' +
-      '<div class="tutorial-item"><strong>1. Partidos (Táctico 2D / 3D):</strong> elige jugada, lee la defensa y detén la barra de timing con <strong>Espacio</strong> o tocando el botón. Cambia entre Táctico 2D y Vista 3D en cualquier momento (respaldo automático sin WebGL/conexión).</div>' +
-      '<div class="tutorial-item"><strong>2. Entrenamiento (5 AP/semana):</strong> mejora tus 23 atributos e insignias con <code>CostoXP</code> creciente. Vigila la <strong>Carga semanal</strong> (≥90 genera sobrecarga temporal).</div>' +
-      '<div class="tutorial-item"><strong>3. Relaciones, Eventos y Diario:</strong> tus decisiones (0–100) y consecuencias diferidas se guardan en el Diario con notas personales y entradas fijadas.</div>' +
-      '<div class="tutorial-item"><strong>4. Negocios y Rumores:</strong> firma hasta 3 patrocinios ficticios, cambia de agente (Boutique -15% camp. / Mega +15% pagos) y gestiona el calor de los rumores.</div>' +
-      '<div class="tutorial-item"><strong>5. Mercado y Draft:</strong> revisa el tope/aprons, negocia traspasos (regla Stepien e igualación salarial), waivers, contratos de 10 días (desde 5 ene) y Draft de 2 rondas.</div>' +
-      '</div>' +
-      '<button id="tutorial-close-btn" class="btn btn-primary btn-block" type="button">¡Entendido, a jugar!</button>' +
-      '</div>';
+    ov.setAttribute("aria-label", "Tutorial inicial");
     document.body.appendChild(ov);
-    var closeBtn = document.getElementById("tutorial-close-btn");
-    if (closeBtn) {
-      closeBtn.focus();
-      closeBtn.addEventListener("click", function () {
-        if (CD.state.settings) CD.state.settings.tutorialSeen = true;
-        if (CD.state.activeSlot) { try { CD.save.write(CD.state.activeSlot); } catch (e) {} }
-        if (ov.parentNode) ov.parentNode.removeChild(ov);
-        if (CD.audio && CD.audio.play) CD.audio.play("click");
-      });
+
+    function finish() {
+      window.removeEventListener("keydown", keyFn);
+      if (CD.state.settings) {
+        CD.state.settings.tutorialSeen = true;
+        CD.state.settings.onboardingDone = true;
+      }
+      if (CD.state.activeSlot) { try { CD.save.write(CD.state.activeSlot); } catch (e) {} }
+      if (ov.parentNode) ov.parentNode.removeChild(ov);
+      if (returnEl && typeof returnEl.focus === "function") { try { returnEl.focus(); } catch (e) {} }
+      if (CD.audio && CD.audio.play) CD.audio.play("click");
     }
+
+    function keyFn(ev) {
+      if (ev.key === "Escape") { ev.preventDefault(); finish(); }
+    }
+    window.addEventListener("keydown", keyFn);
+
+    function renderStep() {
+      var cur = cards[idx];
+      ov.innerHTML = '<div class="tutorial-card">' +
+        '<div class="flex justify-between items-center gap-8 mb-8">' +
+        '<h3 class="page-title" style="font-size:18px;margin:0">Guía rápida (' + (idx + 1) + '/' + cards.length + ')</h3>' +
+        '<button id="tut-skip" class="btn btn-sm" type="button">Saltar tutorial</button></div>' +
+        '<div class="onb-dots mb-8">' + cards.map(function (_, i) { return '<span class="onb-dot' + (i === idx ? ' active' : '') + '"></span>'; }).join("") + '</div>' +
+        '<div class="tutorial-item" style="font-size:14px"><strong>' + cur.title + '</strong><p class="muted mt-8" style="margin-bottom:0">' + cur.text + '</p></div>' +
+        '<div class="flex gap-8 justify-between mt-12">' +
+        '<button id="tut-prev" class="btn" type="button"' + (idx === 0 ? ' disabled' : '') + '>Anterior</button>' +
+        '<button id="tut-next" class="btn btn-primary" type="button">' + (idx === cards.length - 1 ? '¡A jugar!' : 'Siguiente') + '</button></div></div>';
+      ov.querySelector("#tut-skip").addEventListener("click", finish);
+      ov.querySelector("#tut-prev").addEventListener("click", function () { if (idx > 0) { idx--; renderStep(); } });
+      ov.querySelector("#tut-next").addEventListener("click", function () { if (idx < cards.length - 1) { idx++; renderStep(); } else finish(); });
+      ov.querySelector("#tut-next").focus();
+    }
+    renderStep();
   }
 
   window.CD.ui.showTutorialModal = showTutorialModal;

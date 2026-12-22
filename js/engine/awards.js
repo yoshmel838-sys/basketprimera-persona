@@ -101,6 +101,13 @@ CD.engine.awards = (function () {
     var secondTeam = pickAllNbaTeam(allNbaPool, used);
     var thirdTeam = pickAllNbaTeam(allNbaPool, used);
 
+    // Pack 5: All-League (1.º y 2.º), All-Defensive (5 o 3 en liga de 4 equipos) y All-Rookie
+    var teamCount = Object.keys(standings || {}).length;
+    var defSize = teamCount <= 4 ? 3 : 5;
+    var allDefensive = list.slice().sort(function (a, b) { return b.dpoyScore - a.dpoyScore; }).slice(0, defSize);
+    var rookCands = list.filter(function (x) { return x.isRookie; }).sort(function (a, b) { return b.mvpScore - a.mvpScore; });
+    var allRookie = (rookCands.length >= 5 ? rookCands : list.slice().sort(function (a, b) { return a.age - b.age || b.mvpScore - a.mvpScore; })).slice(0, 5);
+
     return {
       mvp: mvp,
       roy: roy,
@@ -108,6 +115,9 @@ CD.engine.awards = (function () {
       sixthMan: sixthMan,
       mip: mip,
       allNba: [firstTeam, secondTeam, thirdTeam],
+      allLeague: [firstTeam, secondTeam],
+      allDefensive: allDefensive,
+      allRookie: allRookie,
       finalsMvp: null
     };
   }

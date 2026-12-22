@@ -9,6 +9,7 @@ CD.match.tactical = (function () {
   var subInId = null;
   var selectedBoost = "execution";
   var lastShownBannerId = null;
+  var lastShownGradeId = null;
   var animRaf = null;
   var animLastTs = 0;
   var tokenPos = {}; // id -> { x, y }
@@ -49,6 +50,25 @@ CD.match.tactical = (function () {
       else if (g.lastBanner.kind === "good") CD.audio.play("swish");
       else if (g.lastBanner.kind === "bad") CD.audio.play("miss");
     }
+    if (!g._isQa && !(g.keyMoments && g.keyMoments.isSimming) && CD.ui && CD.ui.replay && CD.ui.replay.classifyBannerKind) {
+      var repKind = CD.ui.replay.classifyBannerKind(g.lastBanner.text);
+      if (repKind) CD.ui.replay.captureHighlight(repKind, g.lastBanner.text);
+    }
+  }
+
+  function showGradeToastIfNew(g) {
+    if (!g || !g.lastGradeToast || g.lastGradeToast.id === lastShownGradeId) return;
+    lastShownGradeId = g.lastGradeToast.id;
+    if (typeof document === "undefined" || !document.body) return;
+    var old = document.querySelector(".grade-toast");
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var ev = g.lastGradeToast;
+    var pos = ev.delta >= 0;
+    var el = document.createElement("div");
+    el.className = "grade-toast " + (pos ? "good" : "bad");
+    el.textContent = (pos ? "+ " : "− ") + ev.label + " (" + (pos ? "+" : "") + ev.delta + " · " + ev.letter + ")";
+    document.body.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 900);
   }
 
   function getTargetCoords(g) {
@@ -84,26 +104,35 @@ CD.match.tactical = (function () {
     var lerp = instant ? 1 : Math.min(1, dt * speedMult);
 
     ctx.clearRect(0, 0, W, H);
-    // Duela
-    ctx.fillStyle = "#1b2638";
+    // Pack 6: Tema procedural de duela (5 temas; cup_gold automático en partidos de Copa)
+    var theme = (CD.ui && CD.ui.playerModal && CD.ui.playerModal.getCourtTheme)
+      ? CD.ui.playerModal.getCourtTheme(g.courtThemeOverride || (g.isCupKnockout ? "cup_gold" : null))
+      : { floor: "#1b2638", paint: "#131c2b", line: "#475569", rim: "#f97316", text: "#cbd5e1" };
+    ctx.fillStyle = theme.floor;
     ctx.fillRect(6, 6, 388, 208);
-    ctx.strokeStyle = "#475569";
+    ctx.strokeStyle = theme.line;
     ctx.lineWidth = 2;
     ctx.strokeRect(6, 6, 388, 208);
     // Medio campo y círculo
     ctx.beginPath(); ctx.moveTo(200, 6); ctx.lineTo(200, 214); ctx.stroke();
     ctx.beginPath(); ctx.arc(200, 110, 32, 0, Math.PI * 2); ctx.stroke();
     // Pinturas
-    ctx.fillStyle = "#131c2b";
+    ctx.fillStyle = theme.paint;
     ctx.fillRect(6, 66, 66, 88); ctx.strokeRect(6, 66, 66, 88);
     ctx.fillRect(328, 66, 66, 88); ctx.strokeRect(328, 66, 66, 88);
     // Triples
     ctx.beginPath(); ctx.arc(6, 110, 88, -Math.PI / 2, Math.PI / 2); ctx.stroke();
     ctx.beginPath(); ctx.arc(394, 110, 88, Math.PI / 2, -Math.PI / 2); ctx.stroke();
     // Aros
-    ctx.strokeStyle = "#f97316";
+    ctx.strokeStyle = theme.rim;
     ctx.beginPath(); ctx.arc(24, 110, 6, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.arc(376, 110, 6, 0, Math.PI * 2); ctx.stroke();
+    if (theme.banner) {
+      ctx.fillStyle = theme.line;
+      ctx.font = "bold 9px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(theme.banner, 200, 20);
+    }
 
     var targets = getTargetCoords(g);
     var all = g.homeLineup.concat(g.awayLineup);
@@ -160,7 +189,18 @@ CD.match.tactical = (function () {
       ctx.font = "bold 7px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(p.pos, px, py);
+      var myStyle = (isUser && CD.state.career && CD.state.career.style) ? CD.state.career.style : null;
+      ctx.fillText(myStyle ? ("#" + myStyle.jerseyNumber) : p.pos, px, py);
+      if (myStyle && myStyle.headband) {
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(px - 8, py - 6); ctx.lineTo(px + 8, py - 6); ctx.stroke();
+      }
+      if (myStyle && myStyle.armSleeve && myStyle.armSleeve !== "none") {
+        ctx.fillStyle = "#ffffff";
+        if (myStyle.armSleeve === "left" || myStyle.armSleeve === "both") ctx.fillRect(px - 11, py - 2, 2.5, 6);
+        if (myStyle.armSleeve === "right" || myStyle.armSleeve === "both") ctx.fillRect(px + 8.5, py - 2, 2.5, 6);
+      }
     }
 
     // Balón con sombra
@@ -183,6 +223,31 @@ CD.match.tactical = (function () {
     ctx.font = "bold 10px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(g.possession === "home" ? "TU EQUIPO ATACA →  ·  " + g.defenseScheme.toUpperCase() : "← TU EQUIPO DEFIENDE", 200, 204);
+
+    if (CD.ui && CD.ui.replay && CD.ui.replay.isEnabled && CD.ui.replay.isEnabled() && !g._isQa) {
+      var rTokens = [];
+      for (var ri = 0; ri < all.length; ri++) {
+        var rp = all[ri];
+        var posObj = tokenPos[rp.id];
+        if (posObj) {
+          rTokens.push({
+            x: posObj.x,
+            y: posObj.y,
+            pos: rp.pos,
+            side: rp.teamId === g.homeTeam.id ? "A" : "B",
+            isUser: rp.id === g.userPlayerId,
+            hasBall: rp.id === g.ballHolderId
+          });
+        }
+      }
+      CD.ui.replay.recordFrame({
+        t: typeof performance !== "undefined" ? performance.now() : Date.now(),
+        mode: "5v5",
+        ball: { x: ballPos.x, y: ballPos.y, z: ballPos.arc || 0 },
+        tokens: rTokens,
+        holderId: g.ballHolderId
+      });
+    }
   }
 
   function stopCourtLoop() {
@@ -389,6 +454,13 @@ CD.match.tactical = (function () {
     out.push('</div>');
     out.push('</div>');
 
+    if (CD.career && CD.career.tactics && CD.state.career) {
+      var lk = CD.career.tactics.lineupKey(g.homeLineup);
+      var possT = (CD.state.career.lineupChemistry && CD.state.career.lineupChemistry[lk]) || 0;
+      var syn = CD.career.tactics.evaluateLineupSynergy(g.homeLineup, possT);
+      out.push('<div class="manage-section mt-8" style="font-size:12px"><strong>Química en cancha:</strong> ' + syn.summary + '</div>');
+    }
+
     out.push('<div class="mt-12 flex justify-between gap-8"><button id="match-quit-btn" class="btn btn-danger btn-block" type="button">Salir del partido</button></div>');
     return out.join("");
   }
@@ -421,10 +493,22 @@ CD.match.tactical = (function () {
       g.awayTeam.name + ' · F:' + g.teamFouls.away + '/' + bonusLim + ' · TO:' + g.timeouts.away + '</div><div class="sb-score">' + g.score.away + '</div></div>' +
       '<div class="badge-team" style="background:' + g.awayTeam.colors.primary + '">' + g.awayTeam.id + '</div></div></div>');
 
+    var repClipsCount = (CD.ui && CD.ui.replay && CD.ui.replay.getClips) ? CD.ui.replay.getClips().length : 0;
+    showGradeToastIfNew(g);
+    var gradeBand = (CD.career && CD.career.tactics) ? CD.career.tactics.getGradeBand(g.gradeScore !== undefined ? g.gradeScore : 50) : null;
+    if (g.playoffCtx && (g.playoffCtx.isGame7 || g.playoffCtx.isElimination)) {
+      html.push('<div class="card km-banner" style="padding:8px 12px;margin-bottom:8px;text-align:center"><strong>' +
+        (g.playoffCtx.isGame7 ? "🔥 JUEGO 7 — TODO O NADA" : "⚠️ JUEGO DE ELIMINACIÓN") +
+        '</strong> · Serie ' + g.playoffCtx.highWins + '-' + g.playoffCtx.lowWins + '</div>');
+    }
     html.push('<div class="court-wrap">' +
       '<div class="flex justify-between items-center flex-wrap gap-8 mb-8" style="font-size:12px">' +
-      '<span class="muted">Vista: <strong>' + (viewMode === "3d" ? "3D (Three.js r128)" : "Modo Táctico 2D") + '</strong></span>' +
-      '<div class="flex gap-8">' +
+      '<span class="muted">Vista: <strong>' + (viewMode === "3d" ? "3D (Three.js r128)" : "Modo Táctico 2D") + '</strong>' +
+      (g.unansweredRun && g.unansweredRun.pts >= 6 ? ' · <span class="pill pill-accent">Racha ' + g.unansweredRun.pts + '-0</span>' : '') +
+      (gradeBand && g.isCareerUserGame ? ' · <span class="grade-badge" style="border-color:' + gradeBand.color + ';color:' + gradeBand.color + '">Nota: <strong>' + gradeBand.letter + '</strong></span>' : '') + '</span>' +
+      '<div class="flex gap-8 flex-wrap">' +
+      '<button id="btn-toggle-coach" class="btn btn-sm ' + (g.coachMode ? "btn-primary" : "") + '" type="button">' + (g.coachMode ? "📋 Entrenador" : "🎮 Jugador") + '</button>' +
+      (repClipsCount > 0 ? '<button id="btn-live-replay" class="btn btn-sm btn-success" type="button">🎥 Repetir (' + repClipsCount + ')</button>' : '') +
       '<button class="btn btn-sm ' + (viewMode === "tactical" ? "btn-primary" : "") + '" data-view-mode="tactical" type="button">Táctico 2D</button>' +
       '<button class="btn btn-sm ' + (viewMode === "3d" ? "btn-primary" : "") + '" data-view-mode="3d" type="button">Vista 3D</button>' +
       '</div></div>' +
@@ -434,8 +518,13 @@ CD.match.tactical = (function () {
 
     // Estado del jugador
     var foulTrouble = CD.match.core.isFoulTrouble(g.userPlayerId);
+    var archMeta = (CD.data && CD.data.rules && CD.data.rules.getTakeoverArchetype)
+      ? CD.data.rules.getTakeoverArchetype(g.takeoverArchetype)
+      : { icon: "🔥", short: "TO", name: "Takeover" };
+    var cbMode = !!(CD.state.settings && CD.state.settings.colorblindMode);
     html.push('<div class="card flex justify-between items-center flex-wrap gap-8" style="padding:10px 14px">' +
       '<div><strong>' + (CD.ui && CD.ui.escapeHtml ? CD.ui.escapeHtml(user.name) : user.name) + '</strong> ' +
+      (g.primaryRival && g.rivalryHeat >= 25 ? '<span class="pill" style="border-color:' + g.rivalryBand.color + ';color:' + g.rivalryBand.color + '">' + g.rivalryBand.icon + ' VS ' + (CD.ui.escapeHtml ? CD.ui.escapeHtml(g.primaryRival.name) : g.primaryRival.name) + ' · ' + g.rivalryBand.label + '</span> ' : '') +
       (g.userEjected ? '<span class="pill pill-ejected">EXPULSADO</span> ' : (userOnCourt ? '' : '<span class="pill" style="border-color:#f97316;color:#f97316">Banquillo</span> ')) +
       (foulTrouble ? '<span class="pill pill-warn">¡Faltas: ' + myLine.pf + '/6!</span> ' : '') +
       '<span class="pill">' + myLine.pts + ' PTS</span> <span class="pill">' + myLine.reb + ' REB</span> <span class="pill">' + myLine.ast + ' AST</span> <span class="pill">' + myLine.stl + ' ROB</span> <span class="pill">' + myLine.pf + ' PF</span> ' +
@@ -447,9 +536,35 @@ CD.match.tactical = (function () {
       '</div>' +
       '<div style="min-width:150px;flex:0 0 auto"><div style="font-size:12px;color:' + energyColor(energy) + ';font-weight:700">Energía: ' + energy + '% (' + energyLabel(energy) + ')' + (penPct > 0 ? ' · -' + penPct + '%' : '') + '</div>' +
       '<div class="energy-bar"><div class="energy-fill" style="width:' + energy + '%;background:' + energyColor(energy) + '"></div></div>' +
-      '<div style="font-size:11px;margin-top:4px" class="muted">Takeover: ' + Math.round(g.teamTakeover.home || 0) + '%' +
-      (g.takeoverActive.home ? ' (ACTIVO: ' + g.takeoverPossLeft.home + ' pos)' : (g.takeoverCooldown.home > 0 ? ' (Enf: ' + g.takeoverCooldown.home + ')' : '')) + '</div>' +
-      '<div class="energy-bar"><div class="energy-fill" style="width:' + Math.round(g.teamTakeover.home || 0) + '%;background:' + (g.takeoverActive.home ? "#f9a01b" : "#38bdf8") + '"></div></div></div></div>');
+      '<div style="font-size:11px;margin-top:4px" class="muted">' + archMeta.icon + ' ' + archMeta.short + ' Takeover: ' + Math.round(g.teamTakeover.home || 0) + '%' +
+      (g.takeoverActive.home ? ' (ACTIVO: ' + g.takeoverPossLeft.home + ' pos' + (cbMode ? ' · ' + archMeta.name : '') + ')' : (g.takeoverCooldown.home > 0 ? ' (Enf: ' + g.takeoverCooldown.home + ')' : '')) + '</div>' +
+      '<div class="energy-bar"><div class="energy-fill" style="width:' + Math.round(g.teamTakeover.home || 0) + '%;background:' + (g.takeoverActive.home ? (archMeta.color || "#f9a01b") : "#38bdf8") + '"></div></div></div></div>');
+
+    if (g.keyMoments && g.keyMoments.active && !g.finished) {
+      html.push('<div class="card km-banner" style="padding:8px 12px;margin-bottom:10px">' +
+        '<div class="flex justify-between items-center flex-wrap gap-8">' +
+        '<div style="font-size:12px"><strong>⚡ ' + (g.keyMoments.lastLabel || "Momento clave") + '</strong>' +
+        (g.keyMoments.lastSummary ? '<div class="muted">' + g.keyMoments.lastSummary + '</div>' : '') + '</div>' +
+        '<div class="flex gap-8 flex-wrap">' +
+        '<button id="btn-skip-km" class="btn btn-sm btn-primary" type="button">Saltar al próximo momento clave</button>' +
+        (g.keyMoments.lastReason === "blowoutClose" || g.userEjected ? '<button id="btn-sim-end" class="btn btn-sm btn-danger" type="button">Terminar simulación</button>' : '') +
+        '</div></div></div>');
+    } else if (!g.finished && g.isCareerUserGame && g.quarter < 4) {
+      html.push('<div style="margin-bottom:8px;text-align:right"><button id="btn-skip-km" class="btn btn-sm" type="button">⚡ Saltar al próximo momento clave</button></div>');
+    }
+
+    if (g.challenges && g.challenges.length && !g.finished) {
+      html.push('<details class="card" style="padding:8px 12px;margin-bottom:10px"><summary style="cursor:pointer;font-size:13px;font-weight:700">🎯 Retos del partido (' +
+        g.challenges.filter(function (c) { return c.completed; }).length + '/' + g.challenges.length + ')</summary><div class="mt-8" style="font-size:12px">');
+      for (var chIdx = 0; chIdx < g.challenges.length; chIdx++) {
+        var ch = g.challenges[chIdx];
+        var progStr = (CD.career && CD.career.rivalries && CD.career.rivalries.formatChallengeProgress)
+          ? CD.career.rivalries.formatChallengeProgress(ch) : (ch.completed ? "✓" : "");
+        html.push('<div class="flex justify-between" style="padding:3px 0;color:' + (ch.completed ? "#2ec27e" : "var(--text)") + '">' +
+          '<span>' + (ch.completed ? "✔ " : "○ ") + ch.label + '</span><strong>' + progStr + '</strong></div>');
+      }
+      html.push('</div></details>');
+    }
 
     if (g.lastBadgeFlash && g.lastBadgeFlash.length) {
       html.push('<div class="card" style="padding:8px 12px;margin-bottom:10px;border-color:#f9a01b"><strong>★ Insignias activadas:</strong> ' + g.lastBadgeFlash.join(" · ") + '</div>');
@@ -491,6 +606,30 @@ CD.match.tactical = (function () {
             detail: "Línea: " + myLine.pts + " PTS · " + myLine.reb + " REB · " + myLine.ast + " AST · " + myLine.stl + " ROB · " + myLine.pf + " PF."
           });
         }
+        if (g.isCareerUserGame && CD.career && CD.career.rivalries) {
+          if (g.primaryRival) {
+            var rvPts = (g.box[g.primaryRival.id] && g.box[g.primaryRival.id].pts) || 0;
+            var isPo = !!(CD.state.season && (CD.state.season.phase === "playin" || CD.state.season.phase === "playoffs"));
+            g._rivalryResult = CD.career.rivalries.recordGameOutcome({
+              rival: g.primaryRival,
+              userWon: g.winner === "home",
+              teamMargin: g.score.home - g.score.away,
+              userPts: myLine.pts || 0,
+              rivalPts: rvPts,
+              isPostseason: isPo,
+              trashTalk: false
+            });
+          }
+          g._challengeRewards = CD.career.rivalries.claimChallengeRewards(g);
+        }
+        if (g.isCareerUserGame && CD.career && CD.career.achievements && CD.career.achievements.checkPostGame) {
+          CD.career.achievements.checkPostGame(g, CD.state.career, CD.state.season);
+        }
+        if (g.isCareerUserGame && CD.career && CD.career.tactics && CD.state.career) {
+          g._gradeRewardSummary = CD.career.tactics.claimPostGameGradeRewards(g, CD.state.career);
+          // El ajuste de serie solo dura 1 partido
+          CD.state.career.seriesAdjustment = null;
+        }
         if (!recordedInSeason && CD.state.career) {
           if (g.winner === "home") CD.state.career.wins = (CD.state.career.wins || 0) + 1;
           else CD.state.career.losses = (CD.state.career.losses || 0) + 1;
@@ -501,6 +640,20 @@ CD.match.tactical = (function () {
       html.push('<div class="card" style="text-align:center">' +
         '<div class="card-title">' + (g.winner === "home" ? "🏆 ¡VICTORIA!" : "Derrota") + '</div>' +
         '<p class="mb-8">' + g.homeTeam.id + ' ' + g.score.home + ' - ' + g.score.away + ' ' + g.awayTeam.id + '</p>' +
+        '<p class="muted mb-8" style="font-size:12px">Tu línea: ' + myLine.pts + ' PTS · ' + myLine.reb + ' REB · ' + myLine.ast + ' AST · ' + myLine.stl + ' ROB · ' + myLine.pf + ' PF</p>' +
+        (g._challengeRewards && g._challengeRewards.claimed > 0
+          ? '<p class="mb-8" style="color:#2ec27e;font-weight:700;font-size:13px">🎯 Retos cumplidos: ' + g._challengeRewards.claimed + ' (+' + g._challengeRewards.xp + ' XP · +$' + g._challengeRewards.funds + ' · +' + g._challengeRewards.followers + ' seg.)</p>'
+          : '') +
+        (g._gradeRewardSummary
+          ? '<p class="mb-8" style="font-size:13px">📋 Nota Compañero: <strong>' + g._gradeRewardSummary.letter + '</strong> (' + g._gradeRewardSummary.score + '/100) · +' + g._gradeRewardSummary.xp + ' XP (×' + g._gradeRewardSummary.xpMult.toFixed(2) + ')</p>'
+          : '') +
+        (g._rivalryResult
+          ? '<p class="muted mb-8" style="font-size:12px">' + g._rivalryResult.band.icon + ' Rivalidad vs ' + g._rivalryResult.record.name + ': calor ' + g._rivalryResult.newHeat + '/100 (+' + g._rivalryResult.delta + ' · ' + g._rivalryResult.band.label + ')</p>'
+          : '') +
+        (repClipsCount > 0 ? '<div class="mt-8 mb-8" style="text-align:left"><strong style="font-size:12px">🎥 Mejores jugadas (máx. 3):</strong><div class="flex gap-8 flex-wrap mt-8">' +
+          CD.ui.replay.getClips().map(function (cl, cIdx) {
+            return '<button class="btn btn-sm" data-open-replay="' + cIdx + '" type="button">Ver ' + (cIdx + 1) + ': ' + (CD.ui.escapeHtml ? CD.ui.escapeHtml(cl.label) : cl.label) + '</button>';
+          }).join("") + '</div></div>' : '') +
         '<div class="flex gap-8" style="justify-content:center;flex-wrap:wrap">' +
         '<button id="match-box-btn" class="btn" type="button">Ver estadísticas</button>' +
         '<button id="match-back-btn" class="btn btn-primary" type="button">Volver al hub</button></div></div>');
@@ -669,6 +822,13 @@ CD.match.tactical = (function () {
     var execBtn = document.getElementById("exec-timing-btn");
     if (execBtn) {
       execBtn.addEventListener("click", function () {
+        if (g.coachMode) {
+          // Modo Entrenador: la IA resuelve el timing de forma realista sin regalar verdes
+          var aiT = Math.max(0.25, Math.min(0.88, 0.52 + (CD.rng.next() - 0.45) * 0.45));
+          CD.match.core.executeUserOffense({ t: aiT, green: false, error: (1 - aiT) * 0.1 });
+          render();
+          return;
+        }
         var u = CD.match.core.getPlayerById(g.userPlayerId);
         var def = CD.match.core.getMatchupDefender(u);
         var aef = CD.engine.ratings.effectiveAttr(u.attr.mid || 72, g.fatigue[u.id]);
@@ -759,6 +919,14 @@ CD.match.tactical = (function () {
         render();
       });
     }
+    var skipKmBtn = document.getElementById("btn-skip-km");
+    if (skipKmBtn) {
+      skipKmBtn.addEventListener("click", function () {
+        var kmRes = CD.match.core.skipToNextKeyMoment();
+        if (kmRes && kmRes.label) CD.ui.toast(kmRes.label);
+        render();
+      });
+    }
     var toActBtn = document.getElementById("btn-activate-takeover");
     if (toActBtn) {
       toActBtn.addEventListener("click", function () {
@@ -775,6 +943,25 @@ CD.match.tactical = (function () {
     if (backBtn) backBtn.addEventListener("click", function () { CD.router.go("hub"); });
     var boxBtn = document.getElementById("match-box-btn");
     if (boxBtn) boxBtn.addEventListener("click", function () { CD.router.go("stats"); });
+    var liveRepBtn = document.getElementById("btn-live-replay");
+    if (liveRepBtn && CD.ui && CD.ui.replay) {
+      liveRepBtn.addEventListener("click", function () { CD.ui.replay.openPlayer(0, liveRepBtn); });
+    }
+    var coachToggle = document.getElementById("btn-toggle-coach");
+    if (coachToggle) {
+      coachToggle.addEventListener("click", function () {
+        CD.match.core.setCoachMode(!g.coachMode);
+        CD.ui.toast(g.coachMode ? "Modo Entrenador activado" : "Modo Jugador activado");
+        render();
+      });
+    }
+    var postRepBtns = container.querySelectorAll("[data-open-replay]");
+    for (var pr = 0; pr < postRepBtns.length; pr++) {
+      postRepBtns[pr].addEventListener("click", function (ev) {
+        var idx = Number(ev.currentTarget.getAttribute("data-open-replay")) || 0;
+        if (CD.ui && CD.ui.replay) CD.ui.replay.openPlayer(idx, ev.currentTarget);
+      });
+    }
   }
 
   return {

@@ -62,6 +62,7 @@ CD.match.timing = (function () {
     if (rafId) cancelAnimationFrame(rafId);
     rafId = null;
     var res = CD.engine.ratings.timingQuality(cursor, center, greenWidth);
+    res.cursor = cursor;
     if (CD.state.settings && CD.state.settings.timingAssist && res.error <= greenWidth * 0.85) {
       res.green = true;
       res.t = 1;

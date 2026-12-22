@@ -16,8 +16,8 @@ CD.engine.season = (function () {
     return d.getUTCFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day;
   }
 
-  function buildStandings() {
-    var teams = CD.data.teams || [];
+  function buildStandings(teamsOverride) {
+    var teams = teamsOverride || CD.data.teams || [];
     var st = {};
     for (var i = 0; i < teams.length; i++) {
       var t = teams[i];
@@ -149,26 +149,45 @@ CD.engine.season = (function () {
     return schedule;
   }
 
-  function createSeason(seasonNumber, prevHistory, prevRecords) {
+  function createSeason(seasonNumber, prevHistory, prevRecords, opts) {
     var num = seasonNumber || 1;
     var yearStart = 2026 + (num - 1);
     var yearEnd = String((yearStart + 1) % 100);
     if (yearEnd.length < 2) yearEnd = "0" + yearEnd;
     var label = yearStart + "-" + yearEnd;
+    var leagueSize = (opts && opts.leagueSize) || (CD.state.career && CD.state.career.leagueSize) || 30;
+    if (leagueSize !== 4 && leagueSize !== 12 && leagueSize !== 30) leagueSize = 30;
+
+    var F = CD.engine && CD.engine.franchise;
+    var leagueTeams = (F && F.getLeagueTeams) ? F.getLeagueTeams(leagueSize) : (CD.data.teams || []);
+    if (leagueSize === 12 && F && F.ensureExpansionRosters && !(opts && opts.skipExpansionSeed)) {
+      F.ensureExpansionRosters(12);
+    }
+    var sched;
+    if (leagueSize === 12 && F && F.generateSchedule12) sched = F.generateSchedule12(leagueTeams, yearStart);
+    else if (leagueSize === 4 && F && F.generateSchedule4) sched = F.generateSchedule4(leagueTeams, yearStart);
+    else sched = generateSchedule();
+
     var allPlayers = CD.getAllPlayers();
     var prevOvrMap = {};
     for (var i = 0; i < allPlayers.length; i++) {
       prevOvrMap[allPlayers[i].id] = allPlayers[i].ovr || 72;
     }
 
-    return {
+    var seasonObj = {
       number: num,
       label: label,
+      leagueSize: leagueSize,
       phase: "regular", // regular | playin | playoffs | offseason
       dayIndex: 0,
       date: yearStart + "-10-20",
-      schedule: generateSchedule(),
-      standings: buildStandings(),
+      allStarDone: false,
+      allStarReady: false,
+      allStarSummary: null,
+      midSeasonCup: null,
+      tradeDeadlineDone: false,
+      schedule: sched,
+      standings: buildStandings(leagueTeams),
       playerStats: {},
       playoffStats: {},
       finalsStats: {},
@@ -183,6 +202,10 @@ CD.engine.season = (function () {
       records: prevRecords || CD.engine.stats.emptyRecords(),
       recentNews: []
     };
+    if (CD.engine && CD.engine.cup && CD.engine.cup.initCupForSeason) {
+      CD.engine.cup.initCupForSeason(seasonObj, leagueTeams);
+    }
+    return seasonObj;
   }
 
   function ensureActiveSeason() {
@@ -298,6 +321,9 @@ CD.engine.season = (function () {
     updateStandingsFromGame(season.standings, res.homeId, res.awayId, res.homeScore, res.awayScore);
     accumulateStats(season.playerStats, res.box, res.starters, lookup.map);
     CD.engine.stats.checkGameRecords(season.records, res.box, res.homeId, res.awayId, res.homeScore, res.awayScore, season.label);
+    if (schedGame.cupGroupGame && CD.engine.cup && CD.engine.cup.recordGroupGameResult) {
+      CD.engine.cup.recordGroupGameResult(season, schedGame);
+    }
 
     if (CD.career && CD.career.injuries && !(opts && opts.skipInjuries)) {
       CD.career.injuries.tickTeamRecovery(res.homeId, season.injuries);
@@ -355,6 +381,48 @@ CD.engine.season = (function () {
   function initPlayIn(season) {
     var east = getSortedConference(season, "East");
     var west = getSortedConference(season, "West");
+    // Liga de 4 equipos: directo a Finales de Conferencia / Finales
+    if (east.length < 6 || west.length < 6) {
+      season.phase = "playoffs";
+      season.date = (2026 + season.number) + "-04-18";
+      var eA = east[0] ? east[0].teamId : (west[0] && west[0].teamId);
+      var eB = east[1] ? east[1].teamId : (east[2] ? east[2].teamId : west[1].teamId);
+      var wA = west[0] ? west[0].teamId : (east[2] && east[2].teamId);
+      var wB = west[1] ? west[1].teamId : (east[3] ? east[3].teamId : eB);
+      season.playIn = null;
+      season.playoffs = {
+        round: 3,
+        East: { r1: [], r2: [], cf: makeSeries("E_CF", 3, "East", eA, eB) },
+        West: { r1: [], r2: [], cf: makeSeries("W_CF", 3, "West", wA, wB) },
+        finals: null
+      };
+      return;
+    }
+    // Liga de 12 equipos (6 por conferencia): 1 y 2 bye a Semifinales, 3v6 y 4v5 Wildcard
+    if (east.length < 10 || west.length < 10) {
+      season.phase = "playin";
+      season.date = (2026 + season.number) + "-04-13";
+      season.playIn = {
+        mode: "wildcard12",
+        East: {
+          topSeeds: east.slice(0, 2).map(function (t) { return t.teamId; }),
+          g78: { homeId: east[2].teamId, awayId: east[5].teamId, played: false, homeScore: 0, awayScore: 0, winnerId: null, loserId: null },
+          g910: { homeId: east[3].teamId, awayId: east[4].teamId, played: false, homeScore: 0, awayScore: 0, winnerId: null, loserId: null },
+          decider: { homeId: null, awayId: null, played: true, homeScore: 0, awayScore: 0, winnerId: null, loserId: null },
+          seed7: null,
+          seed8: null
+        },
+        West: {
+          topSeeds: west.slice(0, 2).map(function (t) { return t.teamId; }),
+          g78: { homeId: west[2].teamId, awayId: west[5].teamId, played: false, homeScore: 0, awayScore: 0, winnerId: null, loserId: null },
+          g910: { homeId: west[3].teamId, awayId: west[4].teamId, played: false, homeScore: 0, awayScore: 0, winnerId: null, loserId: null },
+          decider: { homeId: null, awayId: null, played: true, homeScore: 0, awayScore: 0, winnerId: null, loserId: null },
+          seed7: null,
+          seed8: null
+        }
+      };
+      return;
+    }
     season.phase = "playin";
     season.date = (2026 + season.number) + "-04-13";
     season.playIn = {
@@ -379,7 +447,9 @@ CD.engine.season = (function () {
 
   function simPlayIn(season, lookup, opts) {
     if (!season.playIn) initPlayIn(season);
+    if (season.phase === "playoffs") return;
     var confs = ["East", "West"];
+    var isWc12 = season.playIn.mode === "wildcard12";
     for (var c = 0; c < confs.length; c++) {
       var pi = season.playIn[confs[c]];
       if (!pi.g78.played) {
@@ -392,8 +462,9 @@ CD.engine.season = (function () {
         var r2 = CD.engine.sim.simulateGame(pi.g910.homeId, pi.g910.awayId, { injuries: season.injuries, rosterCache: lookup.rosterCache, skipInjuries: opts && opts.skipInjuries });
         pi.g910.played = true; pi.g910.homeScore = r2.homeScore; pi.g910.awayScore = r2.awayScore;
         pi.g910.winnerId = r2.winnerId; pi.g910.loserId = r2.loserId;
+        if (isWc12) pi.seed8 = r2.winnerId;
       }
-      if (!pi.decider.played && pi.g78.played && pi.g910.played) {
+      if (!isWc12 && !pi.decider.played && pi.g78.played && pi.g910.played) {
         pi.decider.homeId = pi.g78.loserId;
         pi.decider.awayId = pi.g910.winnerId;
         var r3 = CD.engine.sim.simulateGame(pi.decider.homeId, pi.decider.awayId, { injuries: season.injuries, rosterCache: lookup.rosterCache, skipInjuries: opts && opts.skipInjuries });
@@ -420,6 +491,31 @@ CD.engine.season = (function () {
   function initPlayoffs(season) {
     var e = season.playIn.East;
     var w = season.playIn.West;
+    if (season.playIn.mode === "wildcard12") {
+      season.phase = "playoffs";
+      season.date = (2026 + season.number) + "-04-18";
+      season.playoffs = {
+        round: 2,
+        East: {
+          r1: [],
+          r2: [
+            makeSeries("E_R2_1", 2, "East", e.topSeeds[0], e.seed8),
+            makeSeries("E_R2_2", 2, "East", e.topSeeds[1], e.seed7)
+          ],
+          cf: null
+        },
+        West: {
+          r1: [],
+          r2: [
+            makeSeries("W_R2_1", 2, "West", w.topSeeds[0], w.seed8),
+            makeSeries("W_R2_2", 2, "West", w.topSeeds[1], w.seed7)
+          ],
+          cf: null
+        },
+        finals: null
+      };
+      return;
+    }
     var eSeeds = e.topSeeds.concat([e.seed7, e.seed8]);
     var wSeeds = w.topSeeds.concat([w.seed7, w.seed8]);
     season.phase = "playoffs";
@@ -557,6 +653,27 @@ CD.engine.season = (function () {
     if (CD.market && CD.market.contracts && typeof CD.market.contracts.onDateCheck === "function") {
       CD.market.contracts.onDateCheck();
     }
+    // Pack 6: Copa de Mitad de Temporada Knockout (~día 58 en liga de 12 equipos, antes del All-Star día 92)
+    if (season.midSeasonCup && season.midSeasonCup.phase !== "done" && season.dayIndex >= (season.midSeasonCup.knockoutDay || 58) && CD.engine && CD.engine.cup) {
+      CD.engine.cup.simCupKnockout(season, CD.state.career, { quiet: !!(opts && opts.quiet) });
+    }
+    // Pack 4: All-Star Weekend automático/disponible around día 92 (~53% del calendario, antes de Trade Deadline)
+    if (season.dayIndex >= 92 && !season.allStarDone && CD.engine && CD.engine.allStar) {
+      if (opts && opts.autoAllStar) {
+        CD.engine.allStar.completeAllStarWeekend(season, CD.state.career, { quiet: !!(opts && opts.quiet) });
+      } else if (!season.allStarReady) {
+        season.allStarReady = true;
+        if (!(opts && opts.quiet)) {
+          pushNews(season, "¡Fin de Semana All-Star disponible! Visita el Hub para disputar el Concurso de Triples y el Juego de las Estrellas.");
+        }
+      }
+    }
+    // Pack 3: Trade Deadline automático alrededor del día 113 (~65% del calendario)
+    if (season.dayIndex >= 113 && !season.tradeDeadlineDone && CD.engine && CD.engine.franchise && CD.engine.franchise.runTradeDeadline) {
+      if (CD.save && CD.save.createAutoBackup && !(opts && opts.skipBackup)) CD.save.createAutoBackup("trade_deadline");
+      var lTeams = CD.engine.franchise.getLeagueTeams(season.leagueSize || (CD.state.career && CD.state.career.leagueSize) || 30);
+      CD.engine.franchise.runTradeDeadline(lTeams, season, null, CD.state.career && CD.state.career.playerId);
+    }
     if (CD.career && CD.career.training && typeof CD.career.training.syncWeek === "function") {
       var syncRes = CD.career.training.syncWeek(season.dayIndex);
       if (syncRes && syncRes.weeksClosed > 0) {
@@ -574,6 +691,10 @@ CD.engine.season = (function () {
         }
         if (CD.market && CD.market.trades && typeof CD.market.trades.runAiWeek === "function") {
           CD.market.trades.runAiWeek(syncRes.weekNumber);
+        }
+        // Pack 5: actualizar Power Rankings semanales (solo rank anterior y actual, compacto)
+        if (CD.career && CD.career.tactics && CD.career.tactics.computePowerRankings) {
+          CD.state.career.powerRankings = CD.career.tactics.computePowerRankings(season, CD.state.career.powerRankings);
         }
       }
     } else {
@@ -633,15 +754,54 @@ CD.engine.season = (function () {
     var nextG = simToNextUserGame(teamId);
     if (!nextG) return null;
     var res = applySingleSimGame(season, nextG, lookup);
+    if (CD.state.career) CD.state.career.prevPlayedDay = nextG.dayIndex;
     season.dayIndex = Math.min(REGULAR_DAYS, nextG.dayIndex + 1);
     syncCareerWeek(season);
     if (CD.career && CD.career.training && typeof CD.career.training.onGameFinished === "function") {
       CD.career.training.onGameFinished();
     }
+    if (CD.state.career && CD.engine && CD.engine.franchise && CD.engine.franchise.calcGameStipend) {
+      var stip = CD.engine.franchise.calcGameStipend(CD.state.career.salaryAnnual);
+      CD.state.career.funds = (CD.state.career.funds || 0) + stip;
+      CD.state.career.lifetimeFundsEarned = (CD.state.career.lifetimeFundsEarned || 0) + stip;
+    }
     checkRegularSeasonEnd(season, false);
     syncCareerRecord(season);
     if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
     return res;
+  }
+
+  // Pack 6: Load Management — descansar un partido (simula sin el usuario, baja carga -40)
+  function restNextUserGame(teamId) {
+    var season = ensureActiveSeason();
+    var c = CD.state.career;
+    if (!c || !CD.engine.cup) return { ok: false, error: "Copa/Load Management no disponible" };
+    var nextG = getNextUserGame(season, teamId);
+    if (!nextG) return { ok: false, error: "No hay próximo partido" };
+    var check = CD.engine.cup.canLoadManage(season, c, nextG, {});
+    if (!check.allowed) return { ok: false, error: check.reason };
+    var simTo = simToNextUserGame(teamId);
+    if (!simTo) return { ok: false, error: "No se pudo avanzar al partido" };
+    var myP = CD.getMyPlayer && CD.getMyPlayer();
+    var isHome = simTo.homeId === teamId;
+    var oppId = isHome ? simTo.awayId : simTo.homeId;
+    var rv = (CD.career && CD.career.rivalries && CD.career.rivalries.findPrimaryRival) ? CD.career.rivalries.findPrimaryRival(oppId, c.pos) : null;
+    var rvRec = (rv && CD.career && CD.career.rivalries) ? CD.career.rivalries.getRival(rv.id) : null;
+
+    var lookup = buildPlayerLookup();
+    var res = applySingleSimGame(season, simTo, lookup);
+    var lm = CD.engine.cup.applyLoadManagementEffects(c, {
+      age: myP ? myP.age : 22,
+      isHome: isHome,
+      rivalryHeat: rvRec ? rvRec.heat : 0
+    });
+    c.prevPlayedDay = simTo.dayIndex;
+    season.dayIndex = Math.min(REGULAR_DAYS, simTo.dayIndex + 1);
+    syncCareerWeek(season);
+    checkRegularSeasonEnd(season, false);
+    syncCareerRecord(season);
+    if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
+    return { ok: true, game: res, loadMgmt: lm };
   }
 
   function simRestOfSeason(includePostseason, opts) {
@@ -698,19 +858,42 @@ CD.engine.season = (function () {
     }
 
     season.dayIndex = Math.min(REGULAR_DAYS, found.dayIndex + 1);
+    if (CD.state.career) CD.state.career.prevPlayedDay = found.dayIndex;
     syncCareerWeek(season);
+    if (CD.state.career && CD.engine && CD.engine.franchise && CD.engine.franchise.calcGameStipend) {
+      var stipM = CD.engine.franchise.calcGameStipend(CD.state.career.salaryAnnual);
+      CD.state.career.funds = (CD.state.career.funds || 0) + stipM;
+      CD.state.career.lifetimeFundsEarned = (CD.state.career.lifetimeFundsEarned || 0) + stipM;
+    }
     checkRegularSeasonEnd(season, false);
     syncCareerRecord(season);
     if (CD.state.activeSlot) CD.save.write(CD.state.activeSlot);
     return true;
   }
 
-  function startNextSeason() {
+  function startNextSeason(opts) {
     var cur = ensureActiveSeason();
-    var next = createSeason(cur.number + 1, cur.history, cur.records);
+    var F = CD.engine && CD.engine.franchise;
+    var c = CD.state.career;
+    var expand12 = !!(opts && opts.expandTo12);
+    if (CD.save && CD.save.createAutoBackup && !(opts && opts.skipBackup)) {
+      CD.save.createAutoBackup(expand12 ? "expand_4_to_12" : "offseason");
+    }
+    if (c && CD.career && CD.career.achievements && CD.career.achievements.checkSeasonEnd && !(opts && opts.skipBackup)) {
+      CD.career.achievements.checkSeasonEnd(cur, c);
+    }
+    if (expand12 && c) c.leagueSize = 12;
+    var nextSize = (c && c.leagueSize) || cur.leagueSize || 30;
+    if (F && F.archiveSeasonAndPrune && c) {
+      F.archiveSeasonAndPrune(cur, c);
+    }
+    var next = createSeason(cur.number + 1, cur.history, cur.records, { leagueSize: nextSize });
     CD.state.season = next;
     if (CD.career && CD.career.training && typeof CD.career.training.resetForNewSeason === "function") {
       CD.career.training.resetForNewSeason();
+    }
+    if (CD.career && CD.career.rivalries && typeof CD.career.rivalries.applyOffseasonCooldown === "function") {
+      CD.career.rivalries.applyOffseasonCooldown(next.number);
     }
     if (CD.market && CD.market.contracts && typeof CD.market.contracts.checkUserOptionForNewSeason === "function") {
       CD.market.contracts.checkUserOptionForNewSeason();
@@ -883,6 +1066,7 @@ CD.engine.season = (function () {
     simDays: simDays,
     simToNextUserGame: simToNextUserGame,
     simUserNextGame: simUserNextGame,
+    restNextUserGame: restNextUserGame,
     simRestOfSeason: simRestOfSeason,
     simPlayIn: function () {
       var s = ensureActiveSeason();

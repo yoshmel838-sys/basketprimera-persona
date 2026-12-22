@@ -1,7 +1,7 @@
 window.CD = window.CD || {};
 
 CD.state = {
-  saveVersion: 5,
+  saveVersion: 12,
   activeSlot: null,
   currentScreen: "home",
   career: null,
@@ -16,8 +16,20 @@ CD.state = {
     autoSubUser: false,
     matchView: "tactical",
     soundEnabled: true,
-    tutorialSeen: false
+    sfxEnabled: true,
+    sfxVolume: 0.6,
+    crowdEnabled: true,
+    hapticsEnabled: true,
+    colorblindMode: false,
+    timingLabels: true,
+    textScale: "normal",
+    tutorialSeen: false,
+    onboardingDone: false,
+    courtTheme: "classic_wood",
+    timingOffsetMs: 0,
+    coachMode: false
   },
+  customDraftClass: null,
   // Diffs sobre datos base
   overrides: {
     players: {},
@@ -30,6 +42,12 @@ CD.getTeamById = function (teamId) {
   var teams = (CD.data && CD.data.teams) || [];
   for (var i = 0; i < teams.length; i++) {
     if (teams[i].id === teamId) return teams[i];
+  }
+  if (CD.engine && CD.engine.franchise && CD.engine.franchise.EXPANSION_TEAMS) {
+    var exp = CD.engine.franchise.EXPANSION_TEAMS;
+    for (var j = 0; j < exp.length; j++) {
+      if (exp[j].id === teamId) return exp[j];
+    }
   }
   return teams[0] || null;
 };
@@ -161,5 +179,48 @@ CD.initFreshCareer = function (baseCareer) {
     nextSeq: 1,
     entries: []
   };
+  // Pack 2 (P2.1 & P2.2): Rivalidades, Arquetipo Takeover y Tendencias de simulación
+  c.rivalries = {};
+  c.takeoverArchetype = (CD.data && CD.data.rules && CD.data.rules.recommendTakeoverArchetype)
+    ? CD.data.rules.recommendTakeoverArchetype(CD.getMyPlayer && CD.getMyPlayer())
+    : "sharpshooter";
+  c.simTendencies = (CD.data && CD.data.rules && CD.data.rules.normalizeSimTendencies)
+    ? CD.data.rules.normalizeSimTendencies(null)
+    : { drive: 25, three: 25, mid: 20, post: 10, pass: 20, foul: 30, gamble: 30 };
+  // Pack 3: Liga (4/12/30), historial compacto, Salón de la Fama y contrato anual separado
+  if (!c.leagueSize) c.leagueSize = 30;
+  c.leagueHistory = [];
+  c.hallOfFame = [];
+  c.teamRetiredJerseys = {};
+  c.retirementPrompt = false;
+  c.yearsPro = 0;
+  c.salaryAnnual = 3000000;
+  c.contractYearsLeft = 2;
+  // Pack 4: All-Star, ganancias acumuladas, estadísticas de por vida, logros y libro de récords
+  c.allStarSeasons = 0;
+  c.lifetimeFundsEarned = 0;
+  c.lifetimeStats = { gp: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tpm: 0, rings: 0, mvps: 0 };
+  c.achievements = { unlocked: {}, counters: {} };
+  c.recordBook = (CD.career && CD.career.achievements && CD.career.achievements.createDefaultRecordBook)
+    ? CD.career.achievements.createDefaultRecordBook()
+    : null;
+  // Pack 5: Identidad táctica, Teammate Grade, Química de Quintetos, Power Rankings y League Feed
+  c.coachingProfile = (CD.career && CD.career.tactics)
+    ? CD.career.tactics.getTeamCoachingProfile(c.teamId).id
+    : "balanced";
+  c.gameplan = { pace: "balanced", shotFocus: "balanced", reboundMode: "balanced", rotationMode: "balanced" };
+  c.lineupChemistry = {};
+  c.seriesAdjustment = null;
+  c.powerRankings = [];
+  c.leagueFeed = [];
+  c.avgGradeScore = 50;
+  c.gradeGames = 0;
+  c.bestGradeScore = 50;
+  // Pack 6: Copa de Mitad de Temporada, Load Management y estilo personal 2D/PNG
+  c.cupTitles = 0;
+  c.cupMvps = 0;
+  c.restGames = 0;
+  c.prevPlayedDay = null;
+  c.style = { jerseyNumber: 23, headband: false, armSleeve: "none" };
   return c;
 };

@@ -73,8 +73,10 @@ CD.match.core = (function () {
     return five;
   }
 
-  function createGame(userTeamId, oppTeamId, userPlayerId, seasonGameId) {
-    var qMin = (CD.state.settings && CD.state.settings.quarterMinutes) || 3;
+  function createGame(userTeamId, oppTeamId, userPlayerId, seasonGameId, isQuickPlay) {
+    var isQaRunning = !!(CD.qa && CD.qa.simulator && CD.qa.simulator.isRunning && CD.qa.simulator.isRunning());
+    var isCareerMatch = !isQuickPlay && !isQaRunning && CD.state.career && userPlayerId && CD.state.career.playerId === userPlayerId;
+    var qMin = isCareerMatch ? 12 : ((CD.state.settings && CD.state.settings.quarterMinutes) || 3);
     var scaled = CD.data.rules.getScaledRules(qMin);
     var homeTeam = CD.getTeamById(userTeamId);
     var awayTeam = CD.getTeamById(oppTeamId);
@@ -110,6 +112,31 @@ CD.match.core = (function () {
       energy[userPlayerId] = prepMods.startEnergy;
       fatigue[userPlayerId] = 100 - prepMods.startEnergy;
     }
+
+    // Pack 2 (P2.1 & P2.2): arquetipo de Takeover, rivalidad principal y retos de partido
+    var archId = (isCareerUser && CD.state.career && CD.state.career.takeoverArchetype)
+      ? CD.state.career.takeoverArchetype
+      : ((CD.data.rules && CD.data.rules.recommendTakeoverArchetype) ? CD.data.rules.recommendTakeoverArchetype(homeLineup[0]) : "sharpshooter");
+    var userObj = null;
+    for (var ui = 0; ui < homeRoster.length; ui++) {
+      if (homeRoster[ui].id === userPlayerId) { userObj = homeRoster[ui]; break; }
+    }
+    var primaryRival = (isCareerUser && CD.career && CD.career.rivalries && CD.career.rivalries.findPrimaryRival)
+      ? CD.career.rivalries.findPrimaryRival(awayTeam.id, userObj ? userObj.pos : "PG")
+      : null;
+    var rivalRec = (primaryRival && CD.career && CD.career.rivalries) ? CD.career.rivalries.getRival(primaryRival.id) : null;
+    var rivalryHeat = rivalRec ? (rivalRec.heat || 0) : 0;
+    var rivalryBand = (CD.career && CD.career.rivalries) ? CD.career.rivalries.getBand(rivalryHeat) : { id: "none", label: "Sin rivalidad", icon: "•", color: "#98a6bd" };
+    var matchChallenges = (isCareerUser && CD.career && CD.career.rivalries && CD.career.rivalries.generateMatchChallenges)
+      ? CD.career.rivalries.generateMatchChallenges({
+          quarterMinutes: scaled.quarterMinutes,
+          difficulty: (CD.state.settings && CD.state.settings.difficulty) || "pro",
+          rival: primaryRival,
+          rivalryHeat: rivalryHeat,
+          pos: userObj ? userObj.pos : "PG",
+          isKeyMoments: false
+        })
+      : [];
 
     g = {
       homeTeam: homeTeam,
@@ -175,8 +202,45 @@ CD.match.core = (function () {
       overloadSpeedPenalty: prepMods.speedPenalty || 0,
       overloadActive: !!prepMods.overloaded,
       freeThrowState: null, // { shooterId, side, total, shotIndex, remaining, isAndOne, clutch }
-      possessionsPlayed: 0
+      possessionsPlayed: 0,
+      takeoverArchetype: archId,
+      primaryRival: primaryRival,
+      rivalryHeat: rivalryHeat,
+      rivalryBand: rivalryBand,
+      challenges: matchChallenges,
+      userConsecutiveMakes: 0,
+      userBestStreakMakes: 0,
+      q4StartTov: null,
+      q4StartScore: null,
+      keyMoments: { active: false, pauses: 0, maxPauses: 3, usedTriggers: {}, lastSummary: null, lastReason: null, lastLabel: null },
+      lastChallengeToast: null,
+      // Pack 5: Teammate Grade, Playoff context & ajuste de serie (1 partido)
+      gradeScore: 50,
+      gradeEvents: [],
+      gradeRewardClaimed: false,
+      lastGradeToast: null,
+      playoffCtx: (isCareerUser && CD.career && CD.career.tactics && CD.state.season)
+        ? CD.career.tactics.detectPlayoffContext(CD.state.season, homeTeam.id) : null,
+      seriesAdjustment: (isCareerUser && CD.state.career && CD.state.career.seriesAdjustment)
+        ? CD.state.career.seriesAdjustment : null,
+      // Pack 6: Coach Mode, rachas / Momentum (unansweredRun) y tema Copa
+      coachMode: !!(CD.state.settings && CD.state.settings.coachMode),
+      unansweredRun: { side: null, pts: 0 },
+      lastAiAutoTimeoutPoss: -99,
+      homeRunBonus: 0,
+      isCupKnockout: false,
+      courtThemeOverride: null
     };
+
+    if (isCareerUser && g.playoffCtx && g.playoffCtx.isGame7) {
+      addLog("🔥 JUEGO 7 — TODO O NADA.", "accent");
+    } else if (isCareerUser && g.playoffCtx && g.playoffCtx.isElimination) {
+      addLog("⚠️ JUEGO DE ELIMINACIÓN — máxima intensidad en cancha.", "accent");
+    }
+    if (isCareerUser && g.seriesAdjustment && CD.career && CD.career.tactics) {
+      var saObj = CD.career.tactics.getSeriesAdjustmentById(g.seriesAdjustment.id);
+      if (saObj) addLog("Ajuste de serie activo: " + saObj.label + ".", "good");
+    }
 
     if (isCareerUser && prepMods.overloaded) {
       addLog("⚠️ Sobrecarga física: empiezas con " + prepMods.startEnergy + "% de energía y -3% velocidad/timing temporal.", "bad");
@@ -185,6 +249,9 @@ CD.match.core = (function () {
     }
     if (isCareerUser && prepMods.scoutingBonus > 0) {
       addLog("Sesión de Video activa: +" + Math.round(prepMods.scoutingBonus * 100) + "% lectura/defensa rival en este partido.", "good");
+    }
+    if (isCareerUser && primaryRival && rivalryHeat >= 25) {
+      addLog("DUELO VS " + primaryRival.name + " · " + rivalryBand.label + " (calor " + rivalryHeat + "/100).", "accent");
     }
 
     addLog("¡Salto inicial! " + homeTeam.city + " " + homeTeam.name + " vs " + awayTeam.city + " " + awayTeam.name +
@@ -494,7 +561,11 @@ CD.match.core = (function () {
       g.activeBoost[side] = Object.assign({ possessionsLeft: boostCfg.possessions }, boostCfg);
     }
 
-    // 4. Avance a media cancha en ventanaFinal2 de Q4/OT sin alterar negativamente 24/14s
+    // 4. Reiniciar racha sin respuesta tras tiempo muerto
+    if (g.unansweredRun) { g.unansweredRun.side = null; g.unansweredRun.pts = 0; }
+    g.homeRunBonus = 0;
+
+    // 5. Avance a media cancha en ventanaFinal2 de Q4/OT sin alterar negativamente 24/14s
     var adv = false;
     if (g.quarter >= 4 && g.timeLeft <= sr.ventanaFinal2 && g.possession === side) {
       g.advancedFrontcourt = true;
@@ -727,9 +798,22 @@ CD.match.core = (function () {
     return { bonus: bonus, names: names };
   }
 
+  function getTakeoverAttrBonus(player, attrKey, side) {
+    if (!g || !player || !g.takeoverActive[side]) return 0;
+    if (side === "home" && player.id === g.userPlayerId && CD.data && CD.data.rules && CD.data.rules.getTakeoverArchetype) {
+      var arch = CD.data.rules.getTakeoverArchetype(g.takeoverArchetype);
+      return (arch && arch.bonuses && arch.bonuses[attrKey]) || 0;
+    }
+    return CD.data.rules.takeover.attrBonus || 9;
+  }
+
   function addTakeover(side, delta, isSpectacular) {
     if (!g) return;
     var cfg = CD.data.rules.takeover;
+    // Pack 2 (P2.2): bonus +10% Takeover frente a Némesis (heat >= 75)
+    if (side === "home" && delta > 0 && (g.rivalryHeat || 0) >= 75) {
+      delta = delta * 1.10;
+    }
     if (g.takeoverActive[side]) {
       // Máximo +5 una sola vez por jugada espectacular durante Takeover activo
       if (isSpectacular && delta > 0 && !g.takeoverExtended[side]) {
@@ -798,6 +882,11 @@ CD.match.core = (function () {
         g.teamFouls.away = 0;
         g.teamFoulsFinal2.home = 0;
         g.teamFoulsFinal2.away = 0;
+        if (nextQ === 4) {
+          var ul = g.box[g.userPlayerId] || { tov: 0 };
+          g.q4StartTov = ul.tov || 0;
+          g.q4StartScore = { home: g.score.home, away: g.score.away };
+        }
         var all = g.homeRoster.concat(g.awayRoster);
         for (var i = 0; i < all.length; i++) {
           setPlayerEnergy(all[i].id, (g.energy[all[i].id] !== undefined ? g.energy[all[i].id] : 100) + rec);
@@ -820,6 +909,11 @@ CD.match.core = (function () {
         g.teamFouls.away = 0;
         g.teamFoulsFinal2.home = 0;
         g.teamFoulsFinal2.away = 0;
+        if (nextQ === 4) {
+          var ul = g.box[g.userPlayerId] || { tov: 0 };
+          g.q4StartTov = ul.tov || 0;
+          g.q4StartScore = { home: g.score.home, away: g.score.away };
+        }
         var allOt = g.homeRoster.concat(g.awayRoster);
         for (var j = 0; j < allOt.length; j++) {
           setPlayerEnergy(allOt[j].id, (g.energy[allOt[j].id] !== undefined ? g.energy[allOt[j].id] : 100) + CD.data.rules.fatigue.quarterRecovery);
@@ -835,9 +929,44 @@ CD.match.core = (function () {
     }
   }
 
+  function registerRunPoints(side, pts) {
+    if (!g || !pts || pts <= 0) return null;
+    if (!g.unansweredRun) g.unansweredRun = { side: null, pts: 0 };
+    if (g.unansweredRun.side === side) g.unansweredRun.pts += pts;
+    else { g.unansweredRun.side = side; g.unansweredRun.pts = pts; }
+    var runPts = g.unansweredRun.pts;
+    var isQa = !!(CD.qa && CD.qa.simulator && CD.qa.simulator.isRunning && CD.qa.simulator.isRunning());
+    // Bono local moderado y acotado (<= +0.02) cuando racha local >= 8
+    g.homeRunBonus = (side === "home" && runPts >= 8) ? 0.02 : 0;
+    if (side === "home" && runPts >= 8 && !isQa && CD.sfx && CD.sfx.play) {
+      CD.sfx.play("crowd");
+    }
+    // Auto-timeout IA al recibir racha >= 10-0 (respetando cooldown de 12 posesiones)
+    var oppSide = side === "home" ? "away" : "home";
+    var lastToPoss = Number.isFinite(g.lastAiAutoTimeoutPoss) ? g.lastAiAutoTimeoutPoss : -99;
+    if (runPts >= 10 && oppSide === "away" && (g.possessionsPlayed - lastToPoss) >= 12) {
+      if (g.timeouts && g.timeouts.away > 0 && canCallTimeout("away").ok) {
+        g.lastAiAutoTimeoutPoss = g.possessionsPlayed;
+        callTimeout("away", "defense");
+        if (!isQa) addLog("Tiempo muerto automático de " + g.awayTeam.id + " para cortar la racha " + runPts + "-0.", "accent");
+        return { autoTimeout: true, runPts: runPts };
+      }
+    }
+    if (runPts >= 12 && !isQa) {
+      setBanner("¡RACHA ARROLLADORA! " + runPts + "-0", side === "home" ? "good" : "bad", true);
+    }
+    return { autoTimeout: false, runPts: runPts };
+  }
+
   function syncScore() {
+    var prevH = g.score.home || 0;
+    var prevA = g.score.away || 0;
     g.score.home = CD.engine.stats.sumPoints(g.box, g.homeTeam.id);
     g.score.away = CD.engine.stats.sumPoints(g.box, g.awayTeam.id);
+    var dH = g.score.home - prevH;
+    var dA = g.score.away - prevA;
+    if (dH > 0 && dA === 0) registerRunPoints("home", dH);
+    else if (dA > 0 && dH === 0) registerRunPoints("away", dA);
   }
 
   function switchPossession() {
@@ -946,7 +1075,9 @@ CD.match.core = (function () {
     for (var i = 0; i < candidates.length; i++) {
       var p = candidates[i];
       var isOff = offTeam.indexOf(p) >= 0;
-      var attrVal = isOff ? (p.attr.offReb || 60) : (p.attr.defReb || 65);
+      var rebKey = isOff ? "offReb" : "defReb";
+      var pSide = p.teamId === g.homeTeam.id ? "home" : "away";
+      var attrVal = Math.min(99, (p.attr[rebKey] || (isOff ? 60 : 65)) + getTakeoverAttrBonus(p, rebKey, pSide));
       var isUser = p.id === g.userPlayerId;
       var tVal = isUser && typeof userTimingVal === "number" ? userTimingVal : CD.rng.range(0.35, 0.85);
       var w = CD.engine.ratings.reboundWeight(attrVal, p.heightCm || 200, isUser && userBoxOut, tVal);
@@ -963,8 +1094,11 @@ CD.match.core = (function () {
     }
     g.box[winner.id].reb++;
     var offWon = offTeam.indexOf(winner) >= 0;
+    if (offWon) g.box[winner.id].orb = (g.box[winner.id].orb || 0) + 1;
+    else g.box[winner.id].drb = (g.box[winner.id].drb || 0) + 1;
     var winSide = winner.teamId === g.homeTeam.id ? "home" : "away";
     addTakeover(winSide, offWon ? CD.data.rules.takeover.gains.offReb : CD.data.rules.takeover.gains.defReb, offWon);
+    if (g.isCareerUserGame && winner.id === g.userPlayerId) checkChallengesLive();
     addLog("Rebote " + (offWon ? "ofensivo" : "defensivo") + " de " + winner.name + ".", winner.teamId === g.homeTeam.id ? "good" : "normal");
     if (offWon) {
       g.shotClock = 14;
@@ -1041,11 +1175,18 @@ CD.match.core = (function () {
         g.box[defender.id].stl++;
         addLog("Pérdida de " + actor.name + " en " + play.name + (g.playIsRead ? " (sistema leído por " + defProf.label + ")." : "."), "bad");
       }
-      if (actor.id === g.userPlayerId) g.userStreakPts = 0;
+      if (actor.id === g.userPlayerId) {
+        g.userStreakPts = 0;
+        if (g.isCareerUserGame && CD.career && CD.career.tactics) CD.career.tactics.applyGradeEvent(g, "turnover");
+      }
       g.deadBall = true;
       consumeShotClock(CD.rng.int(3, 5));
       if (!g.finished) switchPossession();
       return;
+    }
+
+    if (g.isCareerUserGame && CD.career && CD.career.tactics && !g._isQa) {
+      CD.career.tactics.recordLineupPossession(CD.state.career, g.homeLineup);
     }
 
     var shooter = actor;
@@ -1059,7 +1200,9 @@ CD.match.core = (function () {
     }
 
     var shotType = zone === "three" ? ((play.id === "step_back" || play.id === "buzzer_beater") ? "three_moving" : "three_open") : zone;
+    var shotAttrKey = zone === "three" ? "three" : (zone === "rim" ? (play.id === "dunk" || play.id === "alley_oop" ? "dunk" : "layup") : "mid");
     var shotAttr = isPass ? (shooter.attr[zone === "three" ? "three" : "layup"] || 72) : calcPlayAttr(actor, play);
+    var toBonusOff = isPass ? Math.max(getTakeoverAttrBonus(actor, "pass", "home"), getTakeoverAttrBonus(shooter, shotAttrKey, "home")) : getTakeoverAttrBonus(actor, shotAttrKey, "home");
     var rawDefAttr = zone === "rim" ? ((defender.attr.interiorD || 68) + defProf.intBonus) : ((defender.attr.perimeterD || 68) + defProf.perimBonus);
     if (zone === "three" && defProf.cornerThreeGap) rawDefAttr += defProf.cornerThreeGap;
     var contest = CD.engine.ratings.calcContestV2({
@@ -1079,7 +1222,7 @@ CD.match.core = (function () {
     var badgeEval = evalBadgesForTrigger(shooter, badgeTriggers, true);
     var pMake = CD.engine.ratings.calcShotProbV2({
       shotType: shotType,
-      shotAttr: Math.min(99, shotAttr + (g.takeoverActive.home ? CD.data.rules.takeover.attrBonus : 0)),
+      shotAttr: Math.min(99, shotAttr + toBonusOff),
       tRes: tRes || { t: 0.5, green: false },
       badgeBonus: badgeEval.bonus,
       takeoverBonus: g.takeoverActive.home ? 0.06 : 0,
@@ -1107,8 +1250,17 @@ CD.match.core = (function () {
         if (zone === "three") { g.box[shooter.id].tpa++; g.box[shooter.id].tpm++; }
         g.box[shooter.id].pts += ptsAO;
         if (isPass) g.box[actor.id].ast++;
-        if (shooter.id === g.userPlayerId) g.userStreakPts += ptsAO;
+        if (g.isCareerUserGame && CD.career && CD.career.tactics) {
+          if (isPass && actor.id === g.userPlayerId) CD.career.tactics.applyGradeEvent(g, "assist");
+          if (shooter.id === g.userPlayerId) CD.career.tactics.applyGradeEvent(g, "andOne");
+        }
+        if (shooter.id === g.userPlayerId) {
+          g.userStreakPts += ptsAO;
+          g.userConsecutiveMakes = (g.userConsecutiveMakes || 0) + 1;
+          g.userBestStreakMakes = Math.max(g.userBestStreakMakes || 0, g.userConsecutiveMakes);
+        }
         syncScore();
+        if (g.isCareerUserGame) checkChallengesLive();
         addLog("¡AND-ONE de " + shooter.name + "! Falta de " + defender.name + ".", "good");
         startFreeThrows(shooter, "home", 1, true);
       } else {
@@ -1128,13 +1280,26 @@ CD.match.core = (function () {
       if (zone === "three") g.box[shooter.id].tpm++;
       g.box[shooter.id].pts += pts;
       if (isPass) g.box[actor.id].ast++;
-      if (shooter.id === g.userPlayerId) g.userStreakPts += pts;
-      else g.userStreakPts = 0;
+      if (g.isCareerUserGame && CD.career && CD.career.tactics) {
+        if (isPass && actor.id === g.userPlayerId) CD.career.tactics.applyGradeEvent(g, "assist");
+        else if (shooter.id === g.userPlayerId) {
+          CD.career.tactics.applyGradeEvent(g, "madeShot");
+          if (tRes && tRes.green) CD.career.tactics.applyGradeEvent(g, "greenShot");
+        }
+      }
+      if (shooter.id === g.userPlayerId) {
+        g.userStreakPts += pts;
+        g.userConsecutiveMakes = (g.userConsecutiveMakes || 0) + 1;
+        g.userBestStreakMakes = Math.max(g.userBestStreakMakes || 0, g.userConsecutiveMakes);
+      } else {
+        g.userStreakPts = 0;
+      }
       var tg = CD.data.rules.takeover.gains;
       var tGain = (zone === "three" ? tg.make3 : tg.make2) + (tRes && tRes.green ? (zone === "three" ? tg.greenBonus3 : tg.greenBonus2) : 0);
       if (isPass) tGain += tg.assist;
       addTakeover("home", tGain, zone === "three" || play.id === "dunk" || !!(tRes && tRes.green));
       syncScore();
+      if (g.isCareerUserGame) checkChallengesLive();
       g.deadBall = true;
       var evType = (tRes && tRes.green) ? "green" : (play.id === "dunk" ? "dunk" : (zone === "three" ? "make3" : "make2"));
       var msgLine = say(evType, { player: shooter.name, team: g.homeTeam.id, play: play.name },
@@ -1146,7 +1311,13 @@ CD.match.core = (function () {
       consumeShotClock(CD.rng.int(3, 5));
       if (!g.finished) switchPossession();
     } else {
-      if (shooter.id === g.userPlayerId) g.userStreakPts = 0;
+      if (shooter.id === g.userPlayerId) {
+        g.userStreakPts = 0;
+        g.userConsecutiveMakes = 0;
+        if (g.isCareerUserGame && contest >= 70 && CD.career && CD.career.tactics) {
+          CD.career.tactics.applyGradeEvent(g, "badShot");
+        }
+      }
       addTakeover("home", -CD.data.rules.takeover.losses.miss, false);
       g.deadBall = false;
       addLog(shooter.name + " falla tras " + play.name + " [Cont: " + Math.round(contest) + "%].", "bad");
@@ -1185,13 +1356,15 @@ CD.match.core = (function () {
     }
 
     if (playId === "def_steal" || playId === "def_deny" || playId === "def_press") {
-      var pSteal = CD.engine.ratings.stealProb(user.attr.steal || 68, shooter.attr.handle || 72, tRes ? tRes.t : 0.5);
+      var userStealEff = Math.min(99, (user.attr.steal || 68) + getTakeoverAttrBonus(user, "steal", "home"));
+      var pSteal = CD.engine.ratings.stealProb(userStealEff, shooter.attr.handle || 72, tRes ? tRes.t : 0.5);
       if (CD.rng.chance(pSteal)) {
         g.box[user.id].stl++;
         g.box[shooter.id].tov++;
         addTakeover("home", CD.data.rules.takeover.gains.steal, true);
         addTakeover("away", -CD.data.rules.takeover.losses.turnover, false);
         g.deadBall = true;
+        if (g.isCareerUserGame) checkChallengesLive();
         addLog(say("steal", { player: user.name }, "¡ROBO de " + user.name + "!"), "good");
         setBanner("¡ROBO!", "good", true);
         advanceClock(CD.rng.int(8, 12));
@@ -1228,10 +1401,12 @@ CD.match.core = (function () {
       if (!g.finished) switchPossession();
       return;
     }
-    var defAttr = zone === "rim" ? (user.attr.interiorD || 68) : (user.attr.perimeterD || 68);
+    var defAttrKey = zone === "rim" ? "interiorD" : "perimeterD";
+    var defAttr = Math.min(99, (user.attr[defAttrKey] || 68) + getTakeoverAttrBonus(user, defAttrKey, "home"));
+    var defSpeed = Math.min(99, Math.max(25, Math.round((user.attr.speed || 70) * (1 - (g.overloadSpeedPenalty || 0)))) + getTakeoverAttrBonus(user, "speed", "home"));
     var contest = CD.engine.ratings.calcContestV2({
       defAttr: defAttr,
-      speedAttr: Math.max(25, Math.round((user.attr.speed || 70) * (1 - (g.overloadSpeedPenalty || 0)))),
+      speedAttr: defSpeed,
       helpBonus: 8 + (g.scoutingBonus ? Math.round(g.scoutingBonus * 100) : 0),
       readBonus: 0,
       defMult: 1.08 + ((homeBoost && homeBoost.contestBonus) || 0),
@@ -1399,6 +1574,188 @@ CD.match.core = (function () {
     return (play && play.shotZone) || "mid";
   }
 
+  function checkChallengesLive() {
+    if (!g || !CD.career || !CD.career.rivalries || !CD.career.rivalries.evaluateChallenges) return;
+    var done = CD.career.rivalries.evaluateChallenges(g, false);
+    if (done && done.length) {
+      g.lastChallengeToast = "🏆 Reto cumplido: " + done[0].label + " (+10 Takeover)";
+      addLog(g.lastChallengeToast, "accent");
+    }
+  }
+
+  // Pack 2 (P2.3): Modo Solo momentos clave (Play Key Moments)
+  function startKeyMomentsMode() {
+    if (!g) return null;
+    if (!g.keyMoments) {
+      g.keyMoments = { active: true, pauses: 0, maxPauses: 3, usedTriggers: {}, lastSummary: null, lastReason: null, lastLabel: null };
+    } else {
+      g.keyMoments.active = true;
+    }
+    if (g.isCareerUserGame && CD.career && CD.career.rivalries && CD.career.rivalries.generateMatchChallenges) {
+      var hasWinQ4 = g.challenges && g.challenges.some(function (ch) { return ch.id === "win_q4"; });
+      if (!hasWinQ4 && Array.isArray(g.challenges) && g.challenges.length < 3) {
+        g.challenges.push({
+          id: "win_q4",
+          label: "Ganar el parcial del Q4",
+          text: "Ganar el parcial del Q4",
+          target: 1,
+          progress: 0,
+          completed: false,
+          liveTakeoverClaimed: false,
+          rewardClaimed: false,
+          reward: { xp: Math.round(40 * (CD.career.rivalries.DIFF_MULT[g.difficulty] || 1)), xpGroup: "defense", followers: Math.round(120 * (CD.career.rivalries.DIFF_MULT[g.difficulty] || 1)), funds: Math.round(160 * (CD.career.rivalries.DIFF_MULT[g.difficulty] || 1)), relKey: "coach", relDelta: 2, liveTakeover: 10 }
+        });
+      }
+    }
+    return skipToNextKeyMoment();
+  }
+
+  function checkMilestoneNear(uLine, qm) {
+    if (!uLine) return false;
+    var ptsGap = qm <= 3 ? 2 : 4;
+    if ((uLine.pts >= 30 - ptsGap && uLine.pts < 30) || (uLine.pts >= 40 - ptsGap && uLine.pts < 40) || (uLine.pts >= 50 - ptsGap && uLine.pts < 50)) {
+      return true;
+    }
+    var nearAst = uLine.ast >= 8 && uLine.ast < 10;
+    var nearReb = uLine.reb >= 8 && uLine.reb < 10;
+    if ((nearAst && (uLine.pts >= 8 || uLine.reb >= 8)) || (nearReb && (uLine.pts >= 8 || uLine.ast >= 8))) {
+      return true;
+    }
+    return false;
+  }
+
+  function skipToNextKeyMoment() {
+    if (!g) return { paused: false, finished: true };
+    if (g.finished) return { paused: false, finished: true, reason: "finished", label: "Partido finalizado" };
+    if (!g.keyMoments) g.keyMoments = { active: true, pauses: 0, maxPauses: 3, usedTriggers: {}, lastSummary: null, lastReason: null, lastLabel: null };
+    g.keyMoments.active = true;
+
+    var startQ = g.quarter;
+    var startU = g.box[g.userPlayerId] ? Object.assign({}, g.box[g.userPlayerId]) : { pts: 0, ast: 0, reb: 0, pf: 0 };
+    var hadSilent = CD.sfx && typeof CD.sfx.setSilent === "function";
+    var triggerReason = null;
+    var triggerLabel = null;
+    var guard = 0;
+
+    if (hadSilent) CD.sfx.setSilent(true);
+    try {
+      while (!g.finished && guard < 900) {
+        if (g.freeThrowState) {
+          resolveAllAiFreeThrows();
+        } else {
+          simOnePossession();
+        }
+        guard++;
+
+        if (g.userEjected) {
+          triggerReason = "userEjected";
+          triggerLabel = "EXPULSADO por 6 faltas";
+          break;
+        }
+        var diff = Math.abs(g.score.home - g.score.away);
+        var diffMax = g.quarterMinutes >= 6 ? 10 : 8;
+        var win2 = (g.scaledRules && g.scaledRules.ventanaFinal2) || 30;
+        var uLine = g.box[g.userPlayerId] || { pts: 0, ast: 0, reb: 0, pf: 0 };
+        var used = g.keyMoments.usedTriggers;
+
+        // 2. Crunch Time / Prórroga (siempre permitido incluso si pauses >= maxPauses)
+        if (g.quarter > 4 && !used["ot_" + g.quarter]) {
+          used["ot_" + g.quarter] = true;
+          triggerReason = "crunchTime";
+          triggerLabel = "¡PRÓRROGA (TE" + (g.quarter - 4) + ")!";
+          break;
+        }
+        if (g.quarter >= 4 && g.timeLeft <= win2 && diff <= 6 && !used.crunchTime) {
+          used.crunchTime = true;
+          triggerReason = "crunchTime";
+          triggerLabel = "¡Clutch Time! Partido al límite";
+          break;
+        }
+
+        if (g.keyMoments.pauses < g.keyMoments.maxPauses) {
+          // 1. Cierre apretado de Q4
+          if (g.quarter === 4 && !used.q4Close && diff <= diffMax) {
+            used.q4Close = true;
+            triggerReason = "q4Close";
+            triggerLabel = "Cierre apretado de Q4";
+            break;
+          }
+          // 3. Racha / Takeover listo (máx. 1)
+          if (g.quarter >= 3 && !used.hotStreak && (g.teamTakeover.home || 0) >= 100 && !g.takeoverActive.home) {
+            used.hotStreak = true;
+            triggerReason = "hotStreak";
+            triggerLabel = "¡Takeover listo! Toma el control";
+            break;
+          }
+          // 4. Cerca de hito (máx. 1)
+          if (g.quarter >= 3 && !used.milestoneAlert && checkMilestoneNear(uLine, g.quarterMinutes)) {
+            used.milestoneAlert = true;
+            triggerReason = "milestoneAlert";
+            triggerLabel = "¡Alerta de hito estadístico!";
+            break;
+          }
+          // 5. Duelo de rivalidad (máx. 1)
+          if (g.quarter >= 3 && !used.rivalryDuel && (g.rivalryHeat || 0) >= 25 && g.primaryRival) {
+            used.rivalryDuel = true;
+            triggerReason = "rivalryDuel";
+            triggerLabel = "Duelo de rivalidad vs " + g.primaryRival.name;
+            break;
+          }
+        }
+
+        // Respaldo anti-vacío si no hubo pausas (paliza >= 20 pts)
+        if (g.quarter === 4 && g.timeLeft <= (g.quarterMinutes >= 12 ? 60 : win2) && g.keyMoments.pauses === 0 && !used.blowoutClose) {
+          used.blowoutClose = true;
+          triggerReason = "blowoutClose";
+          triggerLabel = "Partido decidido — cierra el último tramo";
+          break;
+        }
+      }
+    } finally {
+      if (hadSilent) CD.sfx.setSilent(false);
+    }
+
+    // Invariantes estrictas sim -> vivo
+    syncScore();
+    assertValidLineup("home");
+    assertValidLineup("away");
+    if (!g.finished && !g.userEjected && !isUserOnCourt()) {
+      var worstIdx = 0;
+      for (var hi = 1; hi < g.homeLineup.length; hi++) {
+        if ((g.energy[g.homeLineup[hi].id] || 100) < (g.energy[g.homeLineup[worstIdx].id] || 100)) worstIdx = hi;
+      }
+      g.homeLineup[worstIdx] = getPlayerById(g.userPlayerId) || g.homeLineup[worstIdx];
+      assertValidLineup("home");
+    }
+    g.userInGame = isUserOnCourt();
+    if (!g.finished && !g.freeThrowState) {
+      g.phase = "call";
+      if (g.possession === "home" && g.userInGame) g.ballHolderId = g.userPlayerId;
+    }
+
+    var endU = g.box[g.userPlayerId] || { pts: 0, ast: 0, reb: 0, pf: 0 };
+    var span = startQ === g.quarter ? ("Q" + startQ) : ("Q" + startQ + "–Q" + g.quarter);
+    var summary = span + " simulados: vas " + g.score.home + "–" + g.score.away +
+      " | " + endU.pts + " PTS, " + endU.ast + " AST, " + endU.reb + " REB, " + endU.pf + " PF";
+    if (triggerReason) {
+      g.keyMoments.pauses++;
+      g.keyMoments.lastReason = triggerReason;
+      g.keyMoments.lastLabel = triggerLabel;
+      g.keyMoments.lastSummary = summary;
+      addLog("⚡ " + triggerLabel + " — " + summary, "accent");
+    }
+    if (g.isCareerUserGame) checkChallengesLive();
+
+    return {
+      paused: !!triggerReason && !g.finished,
+      finished: !!g.finished,
+      reason: triggerReason || (g.finished ? "finished" : null),
+      label: triggerLabel,
+      summary: summary,
+      userDeltaPts: endU.pts - (startU.pts || 0)
+    };
+  }
+
   function simUntilEnd() {
     var guard = 0;
     while (g && !g.finished && guard < 900) {
@@ -1429,8 +1786,11 @@ CD.match.core = (function () {
     isClutchTime: isClutchTime,
     canIntentionalFoul: canIntentionalFoul,
     evalBadgesForTrigger: evalBadgesForTrigger,
+    getTakeoverAttrBonus: getTakeoverAttrBonus,
     addTakeover: addTakeover,
     activateTakeover: activateTakeover,
+    startKeyMomentsMode: startKeyMomentsMode,
+    skipToNextKeyMoment: skipToNextKeyMoment,
     recordPersonalFoul: recordPersonalFoul,
     startFreeThrows: startFreeThrows,
     shootFreeThrow: shootFreeThrow,
@@ -1448,6 +1808,8 @@ CD.match.core = (function () {
     resolveUserDefensePlay: resolveUserDefensePlay,
     simOnePossession: simOnePossession,
     simUntilUserEnters: simUntilUserEnters,
-    simUntilEnd: simUntilEnd
+    simUntilEnd: simUntilEnd,
+    registerRunPoints: registerRunPoints,
+    setCoachMode: function (flag) { if (g) g.coachMode = !!flag; if (CD.state.settings) CD.state.settings.coachMode = !!flag; }
   };
 })();

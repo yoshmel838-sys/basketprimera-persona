@@ -58,7 +58,18 @@ CD.market.draft = (function () {
     }
     var prospects = [];
     var usedNames = {};
-    for (var i = 0; i < 60; i++) {
+    // Pack 6: integrar customDraftClass si el usuario importó una clase de Draft válida
+    var customList = (CD.state && Array.isArray(CD.state.customDraftClass)) ? CD.state.customDraftClass : [];
+    for (var ci = 0; ci < customList.length && ci < 60; ci++) {
+      var cp = customList[ci];
+      prospects.push(Object.assign({}, cp, {
+        id: cp.id || ("dr_c_" + yr + "_" + (ci + 1)),
+        rank: ci + 1,
+        verified: false
+      }));
+      usedNames[cp.name] = true;
+    }
+    for (var i = prospects.length; i < 60; i++) {
       var name = "";
       for (var t = 0; t < 10; t++) {
         var cand = CD.rng.pick(FIRST_NAMES) + " " + CD.rng.pick(LAST_NAMES);

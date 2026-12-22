@@ -158,7 +158,8 @@ CD.career.sponsors = (function () {
     var c = ensureState();
     if (!c) return 0;
     var cdWeeks = effectiveCooldown(4);
-    var elapsed = (c.week || 1) - (c.agent.lastSwitchWeek || -99);
+    var lastSw = Number.isFinite(c.agent.lastSwitchWeek) ? c.agent.lastSwitchWeek : -99;
+    var elapsed = (c.week || 1) - lastSw;
     return Math.max(0, cdWeeks - elapsed);
   }
 
@@ -168,7 +169,8 @@ CD.career.sponsors = (function () {
     var wk = c.week || 1;
     var cds = c.agent.cooldowns;
     var reqCd = effectiveCooldown(actionId === "boost_pr" ? 3 : 2);
-    return Math.max(0, reqCd - (wk - (cds[actionId] || -99)));
+    var lastAct = Number.isFinite(cds[actionId]) ? cds[actionId] : -99;
+    return Math.max(0, reqCd - (wk - lastAct));
   }
 
   function switchAgent(archetypeId) {

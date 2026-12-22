@@ -79,3 +79,44 @@ CD.ui.renderNav = function (activeScreen) {
   bind(bottom);
   return all;
 };
+
+// Pack 4 (P4.4): Modal accesible reutilizable (Escape + retorno de foco, nunca window.confirm())
+CD.ui.confirmModal = function (opts) {
+  if (typeof document === "undefined" || !document.createElement) return false;
+  var o = opts || {};
+  var esc = CD.ui.escapeHtml;
+  var returnEl = o.triggerEl || document.activeElement;
+  var overlay = document.createElement("div");
+  overlay.className = "tutorial-overlay";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", o.title || "Confirmación");
+  overlay.innerHTML = '<div class="tutorial-card" style="max-width:420px">' +
+    '<h3 style="margin:0 0 8px">' + esc(o.title || "Confirmar acción") + '</h3>' +
+    '<p class="muted mb-8" style="font-size:13px">' + esc(o.body || "¿Deseas continuar?") + '</p>' +
+    '<div class="flex gap-8 justify-between flex-wrap mt-12">' +
+    '<button id="cfm-cancel" class="btn" type="button">' + esc(o.cancelLabel || "Cancelar") + '</button>' +
+    '<button id="cfm-ok" class="btn btn-primary" type="button">' + esc(o.confirmLabel || "Confirmar") + '</button>' +
+    '</div></div>';
+  document.body.appendChild(overlay);
+
+  var keyFn = function (ev) {
+    if (ev.key === "Escape") { ev.preventDefault(); close(); }
+  };
+  function close() {
+    window.removeEventListener("keydown", keyFn);
+    if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    if (returnEl && typeof returnEl.focus === "function") {
+      try { returnEl.focus(); } catch (e) {}
+    }
+  }
+  overlay.querySelector("#cfm-cancel").addEventListener("click", close);
+  overlay.querySelector("#cfm-ok").addEventListener("click", function () {
+    close();
+    if (typeof o.onConfirm === "function") o.onConfirm();
+  });
+  overlay.addEventListener("click", function (ev) { if (ev.target === overlay) close(); });
+  window.addEventListener("keydown", keyFn);
+  overlay.querySelector("#cfm-cancel").focus();
+  return true;
+};
