@@ -1078,9 +1078,10 @@ CD.match.core = (function () {
       var rebKey = isOff ? "offReb" : "defReb";
       var pSide = p.teamId === g.homeTeam.id ? "home" : "away";
       var attrVal = Math.min(99, (p.attr[rebKey] || (isOff ? 60 : 65)) + getTakeoverAttrBonus(p, rebKey, pSide));
+      var hustleVal = (p.attr && Number.isFinite(Number(p.attr.hustle))) ? Number(p.attr.hustle) : 70;
       var isUser = p.id === g.userPlayerId;
       var tVal = isUser && typeof userTimingVal === "number" ? userTimingVal : CD.rng.range(0.35, 0.85);
-      var w = CD.engine.ratings.reboundWeight(attrVal, p.heightCm || 200, isUser && userBoxOut, tVal);
+      var w = CD.engine.ratings.reboundWeight(attrVal, p.heightCm || 200, isUser && userBoxOut, tVal) * (1 + (hustleVal - 70) * 0.003);
       if (!isOff) w *= 1.9;
       weights.push(w);
       total += w;
@@ -1145,6 +1146,9 @@ CD.match.core = (function () {
     var awayBoost = getActiveBoost("away");
 
     var separation = 22;
+    if (actor.attr && Number.isFinite(Number(actor.attr.speedWithBall))) {
+      separation += (Number(actor.attr.speedWithBall) - 70) * 0.15;
+    }
     if (play.strongVs && play.strongVs.indexOf(g.defenseScheme) >= 0) separation += 18;
     if (play.weakVs && play.weakVs.indexOf(g.defenseScheme) >= 0) separation -= 14;
     if (isPass && g.defenseScheme === "double") separation += 26;
@@ -1152,13 +1156,16 @@ CD.match.core = (function () {
     if (awayBoost && awayBoost.contestBonus) separation -= 16;
 
     var readBonus = g.playIsRead ? diff.repeatReadBonus : 0;
-    var helpBonus = CD.rng.chance(diff.helpTend) ? (8 + defProf.helpBonus) : defProf.helpBonus;
+    var defHelpAttr = (defender.attr && Number.isFinite(Number(defender.attr.helpD))) ? Number(defender.attr.helpD) : 70;
+    var helpBonus = (CD.rng.chance(diff.helpTend) ? (8 + defProf.helpBonus) : defProf.helpBonus) + (defHelpAttr - 70) * 0.12;
 
     var tovExtra = CD.engine.ratings.fatigueTurnoverExtra(g.energy[actor.id]);
+    var secAttr = (actor.attr && Number.isFinite(Number(actor.attr.ballSecurity))) ? Number(actor.attr.ballSecurity) : 70;
+    var secRelief = (secAttr - 70) * 0.001;
     var interceptBonus = (g.playIsRead ? diff.repeatInterceptBonus : 0) + (isPass ? defProf.interceptBonus : 0);
     var passRelief = (isPass && g.defenseScheme === "double") ? -0.15 : 0;
     var tovProb = CD.engine.ratings.clamp(
-      ((play.baseTurnover || 0.06) + tovExtra + interceptBonus + passRelief) * ((homeBoost && homeBoost.tovMult) || 1.0),
+      ((play.baseTurnover || 0.06) + tovExtra + interceptBonus + passRelief - secRelief) * ((homeBoost && homeBoost.tovMult) || 1.0),
       0.01, 0.45
     );
 
@@ -1202,16 +1209,30 @@ CD.match.core = (function () {
     var shotType = zone === "three" ? ((play.id === "step_back" || play.id === "buzzer_beater") ? "three_moving" : "three_open") : zone;
     var shotAttrKey = zone === "three" ? "three" : (zone === "rim" ? (play.id === "dunk" || play.id === "alley_oop" ? "dunk" : "layup") : "mid");
     var shotAttr = isPass ? (shooter.attr[zone === "three" ? "three" : "layup"] || 72) : calcPlayAttr(actor, play);
+    // Pack Editor: sub-atributos reales pullUp & postFade
+    if (!isPass && shooter.attr) {
+      if ((shotType === "three_moving" || zone === "mid") && Number.isFinite(Number(shooter.attr.pullUp))) {
+        shotAttr += (Number(shooter.attr.pullUp) - 70) * 0.12;
+      }
+      if ((play.id.indexOf("post") >= 0 || play.id.indexOf("fade") >= 0) && Number.isFinite(Number(shooter.attr.postFade))) {
+        shotAttr += (Number(shooter.attr.postFade) - 70) * 0.15;
+      }
+    }
     var toBonusOff = isPass ? Math.max(getTakeoverAttrBonus(actor, "pass", "home"), getTakeoverAttrBonus(shooter, shotAttrKey, "home")) : getTakeoverAttrBonus(actor, shotAttrKey, "home");
     var rawDefAttr = zone === "rim" ? ((defender.attr.interiorD || 68) + defProf.intBonus) : ((defender.attr.perimeterD || 68) + defProf.perimBonus);
+    if (zone !== "rim" && defender.attr && Number.isFinite(Number(defender.attr.lateralQuickness))) {
+      rawDefAttr += (Number(defender.attr.lateralQuickness) - 70) * 0.12;
+    }
     if (zone === "three" && defProf.cornerThreeGap) rawDefAttr += defProf.cornerThreeGap;
+    var contactMit = (zone === "rim" && shooter.attr && Number.isFinite(Number(shooter.attr.contactFinish)))
+      ? Math.max(0, (Number(shooter.attr.contactFinish) - 70) * 0.15) : 0;
     var contest = CD.engine.ratings.calcContestV2({
       defAttr: rawDefAttr + defProf.contestBonus,
       speedAttr: defender.attr.speed || 70,
       helpBonus: helpBonus,
       readBonus: readBonus,
       defMult: diff.defMult,
-      separation: separation + (g.scoutingBonus ? Math.round(g.scoutingBonus * 100) * 2 : 0),
+      separation: separation + contactMit + (g.scoutingBonus ? Math.round(g.scoutingBonus * 100) * 2 : 0),
       defEnergy: g.energy[defender.id]
     });
     var shotBonus = (homeBoost && homeBoost.shotBonus) || 0;
@@ -1233,7 +1254,8 @@ CD.match.core = (function () {
 
     var foulBase = zone === "rim" ? 0.14 : (zone === "mid" ? 0.08 : 0.03);
     var foulContact = (play.id === "draw_foul" ? 0.12 : (zone === "rim" ? 0.06 : 0.01));
-    var pFoul = calcFoulChanceForPlay(defender, "away", foulBase, foulContact, false);
+    var drawFoulAttr = (shooter.attr && Number.isFinite(Number(shooter.attr.drawFoul))) ? Number(shooter.attr.drawFoul) : 70;
+    var pFoul = CD.engine.ratings.clamp(calcFoulChanceForPlay(defender, "away", foulBase, foulContact, false) + ((drawFoulAttr - 70) * 0.0012), 0.01, 0.48);
     var fouledOnShot = CD.rng.chance(pFoul);
     var made = CD.rng.chance(pMake);
 

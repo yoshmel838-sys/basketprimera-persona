@@ -4,7 +4,7 @@ CD.save = (function () {
   var PREFIX = "court_destiny_slot_";
   var BACKUP_KEY = "court_destiny_backup_last";
   var MAX_IMPORT_BYTES = 4 * 1024 * 1024;
-  var VERSION = 12;
+  var VERSION = 13;
 
   function key(slot) {
     return PREFIX + slot;
@@ -97,11 +97,24 @@ CD.save = (function () {
       uiTheme: ["arena_dark", "hardwood_warm", "midnight_neon", "high_contrast"].indexOf(inSettings.uiTheme) >= 0 ? inSettings.uiTheme : "arena_dark"
     };
 
-    // Preservar íntegramente overrides.players, customPlayers e insignias
+    // Preservar íntegramente overrides.players, customPlayers e insignias (+ derivación segura de 9 sub-atributos v13)
     var inOv = (data.overrides && typeof data.overrides === "object") ? data.overrides : {};
+    var ovPlayers = (inOv.players && typeof inOv.players === "object") ? inOv.players : {};
+    var ovCustom = Array.isArray(inOv.customPlayers) ? inOv.customPlayers : [];
+    var ens32 = CD.data && CD.data.editorCatalog && CD.data.editorCatalog.ensureAll32Attrs;
+    if (ens32) {
+      for (var ok in ovPlayers) {
+        if (Object.prototype.hasOwnProperty.call(ovPlayers, ok) && ovPlayers[ok] && ovPlayers[ok].attr) {
+          ovPlayers[ok].attr = ens32(ovPlayers[ok].attr, true);
+        }
+      }
+      for (var oi = 0; oi < ovCustom.length; oi++) {
+        if (ovCustom[oi] && ovCustom[oi].attr) ovCustom[oi].attr = ens32(ovCustom[oi].attr, true);
+      }
+    }
     data.overrides = {
-      players: (inOv.players && typeof inOv.players === "object") ? inOv.players : {},
-      customPlayers: Array.isArray(inOv.customPlayers) ? inOv.customPlayers : []
+      players: ovPlayers,
+      customPlayers: ovCustom
     };
 
     if (data.career && typeof data.career === "object") {
@@ -237,6 +250,8 @@ CD.save = (function () {
         headband: !!rawStyle.headband,
         armSleeve: ["none", "left", "right", "both"].indexOf(rawStyle.armSleeve) >= 0 ? rawStyle.armSleeve : "none"
       };
+      // v12 -> v13 (Pack Editor Ampliado): flag informativo Sandbox + derivación de 9 sub-atributos
+      c.editedInSandbox = !!c.editedInSandbox;
 
       data.career = c;
     }

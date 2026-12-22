@@ -130,7 +130,8 @@ CD.ui.registerScreens = function () {
   // --- CREADOR DE JUGADOR ---
   CD.router.register("creator", function (root, params) {
     var slot = params.slot || CD.state.activeSlot || 1;
-    var archetypes = CD.data.rules.archetypes;
+    var archetypes = (CD.data && CD.data.archetypes) || CD.data.rules.archetypes;
+    var EC = CD.data && CD.data.editorCatalog;
     var teams = CD.data.teams;
     var pool = 40;
     var attrKeys = [
@@ -166,10 +167,21 @@ CD.ui.registerScreens = function () {
     html.push('</div>');
     html.push('<div class="grid grid-2">');
     html.push('<div class="field"><label for="cr-height">Altura (cm)</label><input id="cr-height" class="input" type="number" min="175" max="224" value="196"></div>');
-    html.push('<div class="field"><label for="cr-weight">Peso (kg)</label><input id="cr-weight" class="input" type="number" min="72" max="135" value="91"></div>');
+    html.push('<div class="field"><label for="cr-weight">Peso (kg)</label><input id="cr-weight" class="input" type="number" min="74" max="138" value="91"></div>');
     html.push('</div>');
-    html.push('<div class="field"><label for="cr-arch">Arquetipo</label><select id="cr-arch" class="select">' +
-      archetypes.map(function (a) { return '<option value="' + a.id + '">' + a.name + ' — ' + a.desc + '</option>'; }).join("") + '</select></div>');
+    html.push('<div class="grid grid-2">');
+    html.push('<div class="field"><label for="cr-wing">Envergadura (cm)</label><input id="cr-wing" class="input" type="number" min="167" max="244" value="201"></div>');
+    html.push('<div class="field"><label for="cr-pos2">Pos. secundaria</label><select id="cr-pos2" class="select"><option value="none">Ninguna</option>' +
+      CD.data.rules.positions.map(function (p) { return '<option value="' + p + '">' + p + '</option>'; }).join("") + '</select></div>');
+    html.push('</div>');
+    html.push('<div class="grid grid-2">');
+    html.push('<div class="field"><label for="cr-body">Complexión</label><select id="cr-body" class="select"><option value="Delgado">Delgado</option><option value="Atlético" selected>Atlético</option><option value="Sólido">Sólido</option><option value="Corpulento">Corpulento</option></select></div>');
+    html.push('<div class="field"><label for="cr-hand">Mano</label><select id="cr-hand" class="select"><option value="Diestro">Diestro</option><option value="Zurdo">Zurdo</option></select></div>');
+    html.push('</div>');
+    html.push('<div class="field"><label for="cr-arch">Arquetipo Primario (60% · 18 disponibles)</label><select id="cr-arch" class="select">' +
+      archetypes.map(function (a) { return '<option value="' + a.id + '">' + (a.category ? ('[' + a.category + '] ') : '') + a.name + '</option>'; }).join("") + '</select></div>');
+    html.push('<div class="field"><label for="cr-arch2">Arquetipo Secundario Híbrido (40%, opcional)</label><select id="cr-arch2" class="select"><option value="">Ninguno (puro)</option>' +
+      archetypes.map(function (a) { return '<option value="' + a.id + '">' + (a.category ? ('[' + a.category + '] ') : '') + a.name + '</option>'; }).join("") + '</select></div>');
     html.push('<div class="field"><label for="cr-league-size">Tamaño de liga</label><select id="cr-league-size" class="select">' +
       '<option value="12" selected>12 equipos (Liga completa · 492 juegos/año)</option>' +
       '<option value="30">30 equipos (NBA completa · 1230 juegos/año)</option>' +
@@ -223,8 +235,15 @@ CD.ui.registerScreens = function () {
       var pos = document.getElementById("cr-pos").value;
       var teamId = document.getElementById("cr-team").value;
       var heightCm = CD.engine.ratings.clamp(Number(document.getElementById("cr-height").value) || 196, 175, 224);
-      var weightKg = CD.engine.ratings.clamp(Number(document.getElementById("cr-weight").value) || 91, 72, 135);
+      var weightKg = CD.engine.ratings.clamp(Number(document.getElementById("cr-weight").value) || 91, 74, 138);
+      var wingspanCm = CD.engine.ratings.clamp(Number((document.getElementById("cr-wing") && document.getElementById("cr-wing").value) || (heightCm + 5)), heightCm - 8, heightCm + 20);
+      var pos2 = (document.getElementById("cr-pos2") && document.getElementById("cr-pos2").value) || "none";
+      var bodyType = (document.getElementById("cr-body") && document.getElementById("cr-body").value) || "Atlético";
+      var hand = (document.getElementById("cr-hand") && document.getElementById("cr-hand").value) || "Diestro";
       var archId = document.getElementById("cr-arch").value;
+      var arch2Id = (document.getElementById("cr-arch2") && document.getElementById("cr-arch2").value) || "";
+      var bioObj = { secondaryPosition: pos2, heightCm: heightCm, wingspanCm: wingspanCm, weightKg: weightKg, bodyType: bodyType, hand: hand, playStyleLabel: "" };
+      var hyb = (EC && EC.computeHybridArchetype) ? EC.computeHybridArchetype(archId, arch2Id || null, bioObj) : null;
       var arch = archetypes[0];
       for (var i = 0; i < archetypes.length; i++) if (archetypes[i].id === archId) arch = archetypes[i];
 
@@ -237,9 +256,18 @@ CD.ui.registerScreens = function () {
         speed: alloc.speed, strength: 68, vertical: 72, stamina: alloc.stamina,
         durability: 88, clutch: 72, iq: 72
       };
-      for (var bk in arch.bonus) {
-        if (Object.prototype.hasOwnProperty.call(arch.bonus, bk)) {
-          fullAttr[bk] = CD.engine.ratings.clamp((fullAttr[bk] || 65) + arch.bonus[bk], 25, 99);
+      if (hyb && hyb.baseAttr) {
+        for (var hk in hyb.baseAttr) {
+          if (Object.prototype.hasOwnProperty.call(hyb.baseAttr, hk)) {
+            fullAttr[hk] = CD.engine.ratings.clamp(Math.round((fullAttr[hk] || hyb.baseAttr[hk]) * 0.45 + hyb.baseAttr[hk] * 0.55), 25, hyb.capAttr[hk] || 99);
+          }
+        }
+        fullAttr = EC.ensureAll32Attrs(fullAttr, true);
+      } else if (arch && arch.bonus) {
+        for (var bk in arch.bonus) {
+          if (Object.prototype.hasOwnProperty.call(arch.bonus, bk)) {
+            fullAttr[bk] = CD.engine.ratings.clamp((fullAttr[bk] || 65) + arch.bonus[bk], 25, 99);
+          }
         }
       }
       var playerId = "p_user_" + Date.now();
@@ -249,16 +277,21 @@ CD.ui.registerScreens = function () {
         country: country,
         teamId: teamId,
         pos: pos,
-        pos2: null,
+        pos2: pos2 === "none" ? null : pos2,
         age: 19,
         heightCm: heightCm,
         weightKg: weightKg,
+        bio: bioObj,
         number: 7,
         ovr: 75,
         potential: 94,
-        archetype: arch.name,
+        archetype: hyb ? { primaryId: hyb.primaryId, secondaryId: hyb.secondaryId || "", name: hyb.name } : arch.name,
         attr: fullAttr,
-        tendencies: { drive: 55, three: 50, mid: 45, post: 25, pass: 55, foul: 25, gamble: 30 },
+        tendencies: (hyb && hyb.defaultTendencies && CD.data.rules.normalizeSimTendencies)
+          ? CD.data.rules.normalizeSimTendencies(hyb.defaultTendencies)
+          : { drive: 25, three: 25, mid: 20, post: 10, pass: 20, foul: 30, gamble: 30 },
+        signatures: { shotBase: 1, dunkPackage: 1, dribbleStyle: "fundamental", celebration: "ice" },
+        takeoverArchetype: (hyb && hyb.defaultTakeover) || "sharpshooter",
         badges: [],
         contract: { salaries: { "2026-27": 4.2 }, option: null, guaranteed: true, birdYears: 0, noTrade: false, tradeEligibleFrom: "2026-12-15" },
         verified: true
@@ -1233,7 +1266,9 @@ CD.ui.registerScreens = function () {
     if (!c) { CD.router.go("home"); return; }
     var roster = CD.getTeamRoster(c.teamId);
     var html = ['<div class="page-header"><h2 class="page-title">Plantilla (' + c.teamId + ')</h2>' +
-      '<button id="roster-compare-btn" class="btn btn-sm" type="button">⚖️ Comparar</button></div>'];
+      '<div class="flex gap-8 flex-wrap">' +
+      '<button id="roster-build-btn" class="btn btn-sm btn-primary" type="button">🛠 Editar Build (32 attr)</button>' +
+      '<button id="roster-compare-btn" class="btn btn-sm" type="button">⚖️ Comparar</button></div></div>'];
     if (CD.career && CD.career.tactics && roster.length >= 5) {
       var st5 = roster.slice(0, 5);
       var lk = CD.career.tactics.lineupKey(st5);
@@ -1254,6 +1289,10 @@ CD.ui.registerScreens = function () {
     root.innerHTML = html.join("");
     var rcBtn = document.getElementById("roster-compare-btn");
     if (rcBtn && CD.ui.comparator) rcBtn.addEventListener("click", function () { CD.ui.comparator.open(c.playerId, null, rcBtn); });
+    var rbBtn = document.getElementById("roster-build-btn");
+    if (rbBtn && CD.ui.buildEditor) rbBtn.addEventListener("click", function () {
+      CD.ui.buildEditor.mountEditorModal(c.playerId, { onSaved: function () { CD.router.go("roster"); } });
+    });
     var cmpBtns = root.querySelectorAll("[data-cmp-id]");
     for (var ci = 0; ci < cmpBtns.length; ci++) {
       cmpBtns[ci].addEventListener("click", function (ev) {
@@ -1409,7 +1448,8 @@ CD.ui.registerScreens = function () {
           ["interiorD", "Def. int."], ["defReb", "Rebote def."], ["steal", "Robo"], ["block", "Tapón"],
           ["speed", "Velocidad"], ["stamina", "Resistencia"]
         ];
-        html.push('<div class="mb-8"><strong>' + editPlayer.name + '</strong> <span class="pill">' + editPlayer.id + '</span></div>');
+        html.push('<div class="mb-8 flex justify-between items-center flex-wrap gap-8"><div><strong>' + CD.ui.escapeHtml(editPlayer.name) + '</strong> <span class="pill">' + editPlayer.id + '</span></div>' +
+          '<button id="ed-open-advanced" class="btn btn-sm btn-primary" type="button">🛠 Editor Avanzado (32 attr / Híbrido / Firmas / 99 OVR)</button></div>');
         html.push('<div class="grid grid-2">');
         html.push('<div class="field"><label for="ed-p-team">Equipo</label><select id="ed-p-team" class="select">' +
           teams.map(function (t) { return '<option value="' + t.id + '"' + (t.id === editPlayer.teamId ? " selected" : "") + '>' + t.id + ' — ' + t.name + '</option>'; }).join("") +
@@ -1505,6 +1545,12 @@ CD.ui.registerScreens = function () {
       }
       if (savePBtn) savePBtn.addEventListener("click", function () { applyForm(false); });
       if (recalcBtn) recalcBtn.addEventListener("click", function () { applyForm(true); });
+      var advEdBtn = document.getElementById("ed-open-advanced");
+      if (advEdBtn && editPlayer && CD.ui.buildEditor) {
+        advEdBtn.addEventListener("click", function () {
+          CD.ui.buildEditor.mountEditorModal(editPlayer.id, { onSaved: function () { renderEditor(); } });
+        });
+      }
 
       function bindEditorCommon() {
         var backHomeBtn = document.getElementById("ed-back-home");

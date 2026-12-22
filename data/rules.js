@@ -308,13 +308,16 @@ CD.data.rules = {
   ],
   positions: ["PG", "SG", "SF", "PF", "C"],
 
-  // Pack 2 (P2.1): 5 Arquetipos de Takeover elegibles
+  // Pack 2 + Pack Editor: 8 Arquetipos de Takeover elegibles
   takeoverArchetypes: [
     { id: "sharpshooter", name: "Tirador Élite", icon: "🎯", short: "Tiro", color: "#38bdf8", bonuses: { three: 9, mid: 8, offBall: 7 } },
     { id: "slasher", name: "Finalizador", icon: "⚡", short: "Aro", color: "#f97316", bonuses: { dunk: 9, layup: 9, speed: 7, vertical: 6 } },
     { id: "playmaker", name: "Director de Juego", icon: "🧠", short: "Pase", color: "#a78bfa", bonuses: { pass: 9, handle: 9, speed: 6, iq: 5 } },
     { id: "lockdown", name: "Candado Perimetral", icon: "🔒", short: "Def.", color: "#2ec27e", bonuses: { perimeterD: 9, steal: 9, speed: 7, strength: 5 } },
-    { id: "rim_protector", name: "Protector de Aro", icon: "🛡️", short: "Aro D.", color: "#f5c518", bonuses: { interiorD: 9, block: 9, defReb: 8, strength: 6 } }
+    { id: "rim_protector", name: "Protector de Aro", icon: "🛡️", short: "Aro D.", color: "#f5c518", bonuses: { interiorD: 9, block: 9, defReb: 8, strength: 6 } },
+    { id: "shot_creator", name: "Creador de Tiros", icon: "✨", short: "PullUp", color: "#ec4899", bonuses: { pullUp: 9, mid: 8, handle: 7, postFade: 6 } },
+    { id: "glass_cleaner", name: "Dominador de Tableros", icon: "🧱", short: "Reb.", color: "#14b8a6", bonuses: { offReb: 9, defReb: 9, strength: 7, hustle: 6 } },
+    { id: "post_scorer", name: "Artista del Poste", icon: "🏹", short: "Poste", color: "#eab308", bonuses: { post: 9, postFade: 8, closeShot: 8, strength: 6 } }
   ],
   getTakeoverArchetype: function (id) {
     var list = this.takeoverArchetypes || [];
@@ -350,7 +353,10 @@ CD.data.rules = {
     { id: "shooter", name: "Tirador Exterior", values: { drive: 12, three: 48, mid: 18, post: 5, pass: 17, foul: 25, gamble: 30 } },
     { id: "playmaker", name: "Director / Pasador", values: { drive: 20, three: 20, mid: 15, post: 5, pass: 40, foul: 24, gamble: 34 } },
     { id: "slasher", name: "Explosivo al Aro", values: { drive: 48, three: 14, mid: 14, post: 10, pass: 14, foul: 34, gamble: 38 } },
-    { id: "interior", name: "Dominio Interior", values: { drive: 26, three: 6, mid: 16, post: 40, pass: 12, foul: 42, gamble: 22 } }
+    { id: "interior", name: "Dominio Interior", values: { drive: 26, three: 6, mid: 16, post: 40, pass: 12, foul: 42, gamble: 22 } },
+    { id: "shot_creator", name: "Creador de Tiros", values: { drive: 20, three: 32, mid: 28, post: 8, pass: 12, foul: 26, gamble: 30 } },
+    { id: "three_d", name: "3 & D", values: { drive: 16, three: 44, mid: 14, post: 6, pass: 20, foul: 30, gamble: 34 } },
+    { id: "point_big", name: "Point Center", values: { drive: 18, three: 14, mid: 18, post: 26, pass: 24, foul: 32, gamble: 22 } }
   ],
   normalizeSimTendencies: function (raw) {
     var keys = ["drive", "three", "mid", "post", "pass"];

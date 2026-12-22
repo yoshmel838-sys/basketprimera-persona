@@ -1,7 +1,7 @@
 window.CD = window.CD || {};
 
 CD.state = {
-  saveVersion: 12,
+  saveVersion: 13,
   activeSlot: null,
   currentScreen: "home",
   career: null,
@@ -57,23 +57,32 @@ CD.getAllPlayers = function () {
   var overrides = (CD.state.overrides && CD.state.overrides.players) || {};
   var custom = (CD.state.overrides && CD.state.overrides.customPlayers) || [];
   var result = [];
+  var ensure32 = (CD.data && CD.data.editorCatalog && CD.data.editorCatalog.ensureAll32Attrs);
   for (var i = 0; i < base.length; i++) {
     var p = base[i];
+    var obj;
     if (overrides[p.id]) {
-      var merged = Object.assign({}, p, overrides[p.id]);
+      obj = Object.assign({}, p, overrides[p.id]);
       if (p.attr && overrides[p.id].attr) {
-        merged.attr = Object.assign({}, p.attr, overrides[p.id].attr);
+        obj.attr = Object.assign({}, p.attr, overrides[p.id].attr);
       }
       if (p.badges && !overrides[p.id].badges) {
-        merged.badges = p.badges;
+        obj.badges = p.badges;
       }
-      result.push(merged);
     } else {
-      result.push(p);
+      obj = p;
     }
+    if (ensure32 && obj.attr && obj.attr.drawFoul === undefined) {
+      obj = Object.assign({}, obj, { attr: ensure32(obj.attr, true) });
+    }
+    result.push(obj);
   }
   for (var j = 0; j < custom.length; j++) {
-    result.push(custom[j]);
+    var cp = custom[j];
+    if (ensure32 && cp.attr && cp.attr.drawFoul === undefined) {
+      cp = Object.assign({}, cp, { attr: ensure32(cp.attr, true) });
+    }
+    result.push(cp);
   }
   return result;
 };
@@ -222,5 +231,6 @@ CD.initFreshCareer = function (baseCareer) {
   c.restGames = 0;
   c.prevPlayedDay = null;
   c.style = { jerseyNumber: 23, headband: false, armSleeve: "none" };
+  c.editedInSandbox = false;
   return c;
 };

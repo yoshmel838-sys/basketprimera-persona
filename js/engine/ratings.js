@@ -31,6 +31,22 @@ CD.engine.ratings = (function () {
       }
     }
     var ovr = wSum > 0 ? sum / wSum : 70;
+    // Pack Editor: integrar suavemente los 9 sub-atributos (peso acotado 8% para delta OVR <= ±1 en liga existente)
+    if (CD.data && CD.data.editorCatalog && CD.data.editorCatalog.deriveSubAttrs) {
+      var sub = CD.data.editorCatalog.deriveSubAttrs(a);
+      var subAvg = (
+        (Number.isFinite(Number(a.drawFoul)) ? Number(a.drawFoul) : sub.drawFoul) +
+        (Number.isFinite(Number(a.contactFinish)) ? Number(a.contactFinish) : sub.contactFinish) +
+        (Number.isFinite(Number(a.pullUp)) ? Number(a.pullUp) : sub.pullUp) +
+        (Number.isFinite(Number(a.postFade)) ? Number(a.postFade) : sub.postFade) +
+        (Number.isFinite(Number(a.speedWithBall)) ? Number(a.speedWithBall) : sub.speedWithBall) +
+        (Number.isFinite(Number(a.ballSecurity)) ? Number(a.ballSecurity) : sub.ballSecurity) +
+        (Number.isFinite(Number(a.lateralQuickness)) ? Number(a.lateralQuickness) : sub.lateralQuickness) +
+        (Number.isFinite(Number(a.helpD)) ? Number(a.helpD) : sub.helpD) +
+        (Number.isFinite(Number(a.hustle)) ? Number(a.hustle) : sub.hustle)
+      ) / 9;
+      ovr = ovr * 0.92 + subAvg * 0.08;
+    }
     var badgeBonus = Math.min(3, ((player.badges && player.badges.length) || 0) * 0.6);
     return Math.round(clamp(ovr + badgeBonus, 25, 99));
   }
