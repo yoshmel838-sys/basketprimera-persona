@@ -99,9 +99,20 @@ CD.engine.ratings = (function () {
     var energy = 100 - clamp(fatigue || 0, 0, 100);
     var fPen = fatiguePenalty(energy);
     var cNorm = contest > 1 ? contest / 100 : contest;
-    var w = t.greenBase + 0.0012 * (aef - 60) + (badgeW || 0) - 0.07 * cNorm - fPen * 0.18 + (takeoverActive ? 0.03 : 0);
-    if (typeof diffMult === "number" && diffMult > 0) w *= diffMult;
-    return clamp(w, t.greenMin, t.greenMax);
+    var factor = 1 + (takeoverActive ? 0.12 : 0) + ((badgeW || 0) > 0 ? 0.12 : 0) - cNorm * 0.03 - fPen * 0.10;
+    if (typeof diffMult === "number" && diffMult > 0) factor += (diffMult - 1) * 0.35;
+    factor = clamp(factor, 0.55, 1.45);
+    return clamp(t.greenBase * factor, t.greenMin, t.greenMax);
+  }
+
+  function shotTimingWindows(aef, contest, fatigue, badgeW, takeoverActive, diffMult, assist) {
+    var t = CD.data.rules.timing;
+    var green = greenWindowWidth(aef, contest, fatigue, badgeW, takeoverActive, diffMult);
+    var factor = green / t.greenBase;
+    var good = Math.max(green + 0.060, green + t.goodExtra * factor);
+    good = clamp(good, green + 0.060, assist ? t.assistGoodMax : t.goodMax);
+    if (assist) good = Math.min(good, t.assistGoodMax);
+    return { green: green, good: good, factor: factor };
   }
 
   // Fórmula exacta Parte 2 — Contestación (0 a 100)
@@ -166,17 +177,17 @@ CD.engine.ratings = (function () {
     return clamp(p, 0.02, 0.95);
   }
 
-  // Fórmula exacta Parte 3 — Probabilidad de falta (0.03..0.45)
+  // Probabilidad de falta por posesión; conserva límites bajos para acciones normales.
   function calcFoulProbV2(opts) {
-    var base = typeof opts.base === "number" ? opts.base : 0.10;
+    var base = typeof opts.base === "number" ? opts.base : 0.035;
     var contact = typeof opts.contact === "number" ? opts.contact : 0;
     var agg = clamp(typeof opts.aggression === "number" ? opts.aggression : 0.30, 0, 1);
     var defEnergy = clamp(typeof opts.defEnergy === "number" ? opts.defEnergy : 100, 0, 100);
     var desgasteNorm = (100 - defEnergy) / 100;
     var disc = clamp(typeof opts.discipline === "number" ? opts.discipline : 0.65, 0, 1);
-    var intentional = opts.intentional ? 0.40 : 0;
-    var p = base + contact + agg * 0.12 + desgasteNorm * 0.08 - disc * 0.06 + intentional;
-    return clamp(p, 0.03, 0.45);
+    if (opts.intentional) return clamp(0.87 + (CD.rng ? (CD.rng.next() - 0.5) * 0.05 : 0), 0.85, 0.92);
+    var p = base + contact + agg * 0.025 + desgasteNorm * 0.020 - disc * 0.025;
+    return clamp(p, 0.005, 0.220);
   }
 
   // Fórmula exacta Parte 3 — Probabilidad de tiro libre
@@ -203,8 +214,28 @@ CD.engine.ratings = (function () {
     return calcFreeThrowProbV2({ ftAttr: ftAttr, tRes: tRes, energy: 100, clutch: false });
   }
 
-  function stealProb(stealAttr, handleAttr, tVal) {
-    return clamp(0.08 + 0.004 * (stealAttr - handleAttr) + 0.10 * (tVal - 0.5), 0.02, 0.35);
+  function stealWindows(stealAttr, handleAttr, difficulty, situation, energy, assist) {
+    var diffId = difficulty || "pro";
+    var rules = CD.data.rules.timing;
+    var base = rules.stealBase[diffId] !== undefined ? rules.stealBase[diffId] : rules.stealBase.pro;
+    var attrMod = clamp(((stealAttr || 68) - (handleAttr || 72)) * 0.0008, -0.012, 0.015);
+    var situationMod = situation === "risk" ? 0.018 : (situation === "protected" ? -0.010 : 0);
+    if (energy !== undefined && energy < 60) situationMod -= 0.008;
+    var green = clamp(base + attrMod + situationMod, 0.018, 0.080);
+    var cap = rules.stealGoodCaps[diffId] !== undefined ? rules.stealGoodCaps[diffId] : rules.stealGoodCaps.pro;
+    var good = Math.max(green + 0.035, green * 2.6 + 0.015);
+    good = Math.min(good, cap);
+    good = Math.min(good, assist ? 0.210 : 0.190);
+    return { green: green, good: good };
+  }
+
+  function stealProb(stealAttr, handleAttr, tVal, difficulty, situation, energy) {
+    var windows = stealWindows(stealAttr, handleAttr, difficulty, situation, energy);
+    var timing = clamp(typeof tVal === "number" ? tVal : 0.5, 0, 1);
+    var success = { rookie: 0.65, pro: 0.55, star: 0.48, hof: 0.40 }[difficulty] || 0.55;
+    if (timing >= 0.85) return clamp(windows.green * success, 0.005, 0.90);
+    if (timing >= 0.35) return clamp(windows.good * success * 0.35, 0.005, 0.50);
+    return 0;
   }
 
   function reboundWeight(rebAttr, heightCm, boxOut, tVal) {
@@ -220,6 +251,7 @@ CD.engine.ratings = (function () {
     effectiveAttr: effectiveAttr,
     contestValue: contestValue,
     greenWindowWidth: greenWindowWidth,
+    shotTimingWindows: shotTimingWindows,
     calcContestV2: calcContestV2,
     calcShotProbV2: calcShotProbV2,
     timingQuality: timingQuality,
@@ -227,6 +259,7 @@ CD.engine.ratings = (function () {
     calcFoulProbV2: calcFoulProbV2,
     calcFreeThrowProbV2: calcFreeThrowProbV2,
     freeThrowProb: freeThrowProb,
+    stealWindows: stealWindows,
     stealProb: stealProb,
     reboundWeight: reboundWeight
   };

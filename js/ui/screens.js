@@ -365,6 +365,7 @@ CD.ui.registerScreens = function () {
     html.push('<div class="hub-tabs" role="tablist" aria-label="Secciones del Hub de Carrera">');
     var tabs = [
       { id: "resumen", label: "Resumen", icon: "📋" },
+      { id: "oficina", label: "Oficina", icon: "🏢" },
       { id: "relaciones", label: "Relaciones", icon: "🤝" },
       { id: "entrenamiento", label: "Entrenamiento", icon: "🏋️" },
       { id: "negocios", label: "Negocios", icon: "💼" },
@@ -379,6 +380,23 @@ CD.ui.registerScreens = function () {
 
     // Panel: Resumen
     html.push('<div class="hub-panel active" id="hub-panel-resumen" role="tabpanel" aria-labelledby="hub-tab-resumen">');
+    // Aviso compacto de directivas del DT / suspensión interna en Resumen
+    if (CD.career && CD.career.coachOffice) {
+      CD.career.coachOffice.ensureState();
+      var pendDirs = CD.career.coachOffice.getPendingDirectives();
+      var openGrvs = CD.career.coachOffice.getOpenGrievanceCases();
+      var offMods = CD.career.coachOffice.getMatchModifiers();
+      if (pendDirs.length || openGrvs.length || offMods.suspended) {
+        html.push('<div class="card office-alert"><div class="flex justify-between items-center flex-wrap gap-8">' +
+          '<div style="font-size:13px">' +
+          (offMods.suspended ? '<strong style="color:#e5484d">⛔ Suspensión interna activa (1 partido). </strong>' : '') +
+          (pendDirs.length ? '<strong>' + pendDirs.length + ' directiva(s) del DT pendiente(s).</strong> ' : '') +
+          (openGrvs.length ? '<span class="pill pill-accent">Causal de Reclamo abierta</span>' : '') +
+          '</div>' +
+          '<button class="btn btn-sm btn-primary office-btn" data-go-office="1" type="button">Ir a Oficina</button>' +
+          '</div></div>');
+      }
+    }
     // Evento narrativo activo o botón para revisar evento semanal (Subfase 5.3)
     if (CD.career && CD.career.events) {
       var activeEv = CD.career.events.getActiveEvent();
@@ -666,6 +684,12 @@ CD.ui.registerScreens = function () {
 
     html.push('</div>');
 
+    html.push('<div class="hub-panel" id="hub-panel-oficina" role="tabpanel" aria-labelledby="hub-tab-oficina">');
+    html.push('<div id="office-panel-container">');
+    renderOfficePanel(html);
+    html.push('</div>');
+    html.push('</div>');
+
     html.push('<div class="hub-panel" id="hub-panel-relaciones" role="tabpanel" aria-labelledby="hub-tab-relaciones">');
     html.push('<div id="relations-panel-container">');
     renderRelationsPanel(html);
@@ -770,6 +794,50 @@ CD.ui.registerScreens = function () {
         } else {
           CD.ui.toast(qRes.error || "No quedan AP esta semana");
         }
+      }
+      var goOff = ev.target.closest("[data-go-office]");
+      if (goOff) { switchHubTab(root, "oficina"); }
+      var offTabBtn = ev.target.closest("[data-office-tab]");
+      if (offTabBtn) {
+        officeSubTab = offTabBtn.getAttribute("data-office-tab") || "dt";
+        refreshHubPanels(root);
+      }
+      var dirBtn = ev.target.closest("[data-dir-act]");
+      if (dirBtn && !dirBtn.disabled && CD.career && CD.career.coachOffice) {
+        var dRes = CD.career.coachOffice.respondDirective(dirBtn.getAttribute("data-dir-id"), dirBtn.getAttribute("data-dir-act"));
+        if (dRes.ok) {
+          CD.ui.toast(dRes.directive && dRes.directive.outcome ? dRes.directive.outcome : "Respuesta registrada.");
+          refreshHubPanels(root);
+        } else { CD.ui.toast(dRes.error || "No se pudo responder."); }
+      }
+      var petBtn = ev.target.closest("[data-office-pet]");
+      if (petBtn && !petBtn.disabled && CD.career && CD.career.coachOffice) {
+        var pTarget = petBtn.getAttribute("data-pet-target") || "coach";
+        var pType = petBtn.getAttribute("data-office-pet");
+        var needEl = root.querySelector("#office-scout-need");
+        var pPayload = (pType === "reinforcement" && needEl) ? { need: needEl.value } : {};
+        var pRes = CD.career.coachOffice.sendPetition(pTarget, pType, pPayload);
+        if (pRes.ok) {
+          CD.ui.toast(pRes.message);
+          refreshHubPanels(root);
+        } else { CD.ui.toast(pRes.error || "No se pudo enviar petición."); }
+      }
+      var talkBtn = ev.target.closest("[data-office-talk-coach]");
+      if (talkBtn && CD.career && CD.career.coachOffice) {
+        var tk = CD.career.coachOffice.talkToCoach();
+        if (tk.ok) { CD.ui.toast("Dialogaste con el DT. Causales listas para escalar: " + tk.unlockedCases); refreshHubPanels(root); }
+      }
+      var grvBtn = ev.target.closest("[data-grv-file]");
+      if (grvBtn && !grvBtn.disabled && CD.career && CD.career.coachOffice) {
+        var gRes = CD.career.coachOffice.fileGrievance(grvBtn.getAttribute("data-grv-file"));
+        if (gRes.ok) { CD.ui.toast(gRes.message); refreshHubPanels(root); }
+        else { CD.ui.toast(gRes.error || "No se pudo presentar el reclamo."); }
+      }
+      var suspBtn = ev.target.closest("[data-office-serve-susp]");
+      if (suspBtn && CD.career && CD.career.coachOffice) {
+        CD.career.coachOffice.consumeSuspensionGame();
+        CD.ui.toast("Cumpliste el partido de suspensión interna.");
+        refreshHubPanels(root);
       }
       var spAcceptBtn = ev.target.closest("[data-sp-accept]");
       if (spAcceptBtn && !spAcceptBtn.disabled && CD.career && CD.career.sponsors) {
@@ -2376,15 +2444,18 @@ CD.ui.registerScreens = function () {
 
           // Plantilla con opción de cortar (Waivers)
           var myRoster = CD.getTeamRoster(myTeamId);
+          var orgCtx = (CD.market && CD.market.organic) ? CD.market.organic.teamContext(myTeamId, CD.getAllPlayers(), (CD.state.season && CD.state.season.standings) || {}) : null;
           html.push('<div class="card table-wrap"><div class="card-title">Salarios de plantilla (' + myRoster.length + ')</div>' +
-            '<table><thead><tr><th>Jugador</th><th>Pos</th><th class="num">OVR</th><th class="num">Salario</th><th class="num">Valor</th><th></th></tr></thead><tbody>');
+            '<table><thead><tr><th>Jugador</th><th>Pos</th><th class="num">OVR</th><th class="num">Salario</th><th class="num">Valor</th><th>Mercado</th><th></th></tr></thead><tbody>');
           for (var ri = 0; ri < myRoster.length; ri++) {
             var rp = myRoster[ri];
             var isMe = rp.id === c.playerId;
             var canWaive = !isMe && myRoster.length > C.MIN_ROSTER;
-            html.push('<tr><td><strong>' + CD.ui.escapeHtml(rp.name) + '</strong>' + (rp.contract && rp.contract.tenDay ? ' <span class="pill">10d</span>' : '') + '</td>' +
+            var ml = (CD.market && CD.market.organic && orgCtx) ? CD.market.organic.marketLabel(rp, orgCtx) : null;
+            html.push('<tr><td><strong>' + CD.ui.escapeHtml(rp.name) + '</strong>' + (rp.contract && rp.contract.tenDay ? ' <span class="pill">10d</span>' : '') + (ml && ml.noTrade ? ' <span class="pill">NTC</span>' : '') + '</td>' +
               '<td>' + rp.pos + '</td><td class="num">' + rp.ovr + '</td><td class="num">$' + C.getPlayerSalary(rp).toFixed(1) + 'M</td>' +
               '<td class="num">' + T.calcPlayerValue(rp).toFixed(1) + '</td>' +
+              '<td>' + (ml ? '<span class="pill office-tag-' + ml.id + '">' + CD.ui.escapeHtml(ml.label) + '</span>' : '—') + '</td>' +
               '<td>' + (canWaive ? '<button class="btn btn-sm btn-danger" data-waive-id="' + CD.ui.escapeHtml(rp.id) + '" type="button">Cortar</button>' : (isMe ? '<span class="pill pill-accent">Tú</span>' : '')) + '</td></tr>');
           }
           html.push('</tbody></table></div>');
@@ -3141,6 +3212,12 @@ CD.ui.registerScreens = function () {
         relPrev.innerHTML = ph.join("");
       }
     }
+    var offBox = root.querySelector("#office-panel-container");
+    if (offBox) {
+      var oh = [];
+      renderOfficePanel(oh);
+      offBox.innerHTML = oh.join("");
+    }
     var relBox = root.querySelector("#relations-panel-container");
     if (relBox) {
       var rh = [];
@@ -3240,7 +3317,175 @@ CD.ui.registerScreens = function () {
     renderStep();
   }
 
+  var officeSubTab = "dt";
+
+  function renderOfficePanel(html) {
+    var c = CD.state.career;
+    var O = CD.career && CD.career.coachOffice;
+    var M = CD.market && CD.market.organic;
+    if (!c || !O) {
+      html.push('<div class="card"><p class="muted">Oficina (DT &amp; Directiva) no disponible.</p></div>');
+      return;
+    }
+    O.ensureState();
+    var prof = O.getCoachProfile(c.teamId);
+    var pers = O.getPersonality(c.teamId);
+    var dir = O.getClubDirection(c.teamId);
+    var os = c.officeState;
+    if (!c.coachDirectives.length) O.generateWeeklyDirectives(c.week || 1, CD.state.season, {});
+    var openGrvs = O.getOpenGrievanceCases();
+    var esc = CD.ui.escapeHtml;
+
+    html.push('<div class="office-subtabs" role="tablist" aria-label="Oficina">');
+    [["dt", "DT"], ["directiva", "Directiva" + (openGrvs.length ? " (!)" : "")], ["mercado", "Mercado"]].forEach(function (t) {
+      html.push('<button class="hub-tab office-btn' + (officeSubTab === t[0] ? ' active' : '') + '" data-office-tab="' + t[0] + '" type="button">' + t[1] + '</button>');
+    });
+    html.push('</div>');
+
+    if (officeSubTab === "dt") {
+      html.push('<div class="card"><div class="flex justify-between items-center flex-wrap gap-8">' +
+        '<div><div class="card-title" style="margin:0">' + esc(prof.name) + ' · ' + esc(pers.label) + '</div>' +
+        '<div class="muted" style="font-size:12px">' + esc(pers.desc) + '</div></div>' +
+        '<span class="pill">Strikes: ' + (c.disciplineStrikes || 0) + '</span></div>' +
+        '<div class="training-status-grid mt-8">' +
+        '<div class="training-stat"><span class="muted">Paciencia</span><strong>' + prof.patience + '/100</strong></div>' +
+        '<div class="training-stat"><span class="muted">Estabilidad</span><strong>' + prof.jobSecurity + '/100</strong></div>' +
+        '<div class="training-stat"><span class="muted">Confianza DT</span><strong>' + (CD.career.relations ? CD.career.relations.get("coach") : 50) + '/100</strong></div>' +
+        '<div class="training-stat"><span class="muted">Min. ajuste</span><strong>' + ((O.getMatchModifiers().minDelta >= 0 ? "+" : "") + O.getMatchModifiers().minDelta) + '</strong></div>' +
+        '</div>' +
+        (os.suspendedGames > 0 ? '<div class="mt-8"><button class="btn btn-danger office-btn" data-office-serve-susp="1" type="button">Cumplir suspensión (' + os.suspendedGames + ')</button></div>' : '') +
+        '</div>');
+
+      var dirs = O.getActiveDirectives();
+      html.push('<div class="card"><div class="card-title">Bandeja del DT (Directivas semanales)</div>');
+      if (!dirs.length) {
+        html.push('<p class="muted">Sin directivas activas esta semana.</p>');
+      } else {
+        for (var di = 0; di < dirs.length; di++) {
+          var d = dirs[di];
+          html.push('<div class="office-card">' +
+            '<div class="flex justify-between items-center flex-wrap gap-8">' +
+            '<strong>' + esc(d.title) + '</strong>' +
+            '<span class="pill">' + (d.status === "pending" ? "Pendiente" : (d.status === "accepted" ? "Aceptada" : (d.status === "negotiated" ? "Negociada" : d.status))) + '</span></div>' +
+            '<div class="muted" style="font-size:12px">' + esc(d.reason) + '</div>' +
+            (d.outcome ? '<div style="font-size:12px;color:#fbbf24">' + esc(d.outcome) + '</div>' : '') +
+            (d.status === "pending"
+              ? '<div class="office-actions">' +
+                '<button class="btn btn-primary office-btn" data-dir-id="' + esc(d.id) + '" data-dir-act="accept" type="button">Aceptar</button>' +
+                '<button class="btn office-btn" data-dir-id="' + esc(d.id) + '" data-dir-act="negotiate" type="button"' + (d.negotiateTried ? ' disabled' : '') + '>Negociar</button>' +
+                '<button class="btn btn-danger office-btn" data-dir-id="' + esc(d.id) + '" data-dir-act="reject" type="button">Rechazar</button>' +
+                '</div>'
+              : '') +
+            '</div>');
+        }
+      }
+      html.push('</div>');
+
+      html.push('<div class="card"><div class="card-title">Peticiones al DT</div><div class="office-actions">' +
+        '<button class="btn office-btn" data-pet-target="coach" data-office-pet="more_minutes" type="button">Más minutos</button>' +
+        '<button class="btn office-btn" data-pet-target="coach" data-office-pet="role_bump" type="button">Subir rol</button>' +
+        '<button class="btn office-btn" data-pet-target="coach" data-office-pet="rest" type="button">Pedir descanso</button>' +
+        '<button class="btn office-btn" data-pet-target="coach" data-office-pet="gameplan_tweak" type="button">Ajustar táctica</button>' +
+        '</div></div>');
+
+      var activePr = (c.promises || []).filter(function (p) { return p.status === "active"; });
+      if (activePr.length) {
+        html.push('<div class="card"><div class="card-title">Promesas activas</div>');
+        for (var pi = 0; pi < activePr.length; pi++) {
+          var pr = activePr[pi];
+          html.push('<div class="office-hist-row"><strong>' + esc(pr.title) + '</strong> · ' + pr.gamesPlayed + '/' + pr.gamesTotal + ' partidos (Meta ≥' + pr.targetVal + ')</div>');
+        }
+        html.push('</div>');
+      }
+    } else if (officeSubTab === "directiva") {
+      html.push('<div class="card"><div class="card-title">Dirección del club (' + esc(c.teamId) + ')</div>' +
+        '<div class="training-status-grid">' +
+        '<div class="training-stat"><span class="muted">Rumbo</span><strong>' + esc(dir.mode) + '</strong></div>' +
+        '<div class="training-stat"><span class="muted">Estado cap</span><strong style="font-size:13px">' + esc(dir.capTier) + '</strong></div>' +
+        '<div class="training-stat"><span class="muted">Nómina</span><strong>$' + (dir.payroll !== undefined ? dir.payroll.toFixed(1) : "—") + 'M</strong></div>' +
+        '<div class="training-stat"><span class="muted">Estrellas ≥88</span><strong>' + (dir.stars !== undefined ? dir.stars : 0) + '</strong></div>' +
+        '</div></div>');
+
+      html.push('<div class="card"><div class="card-title">Peticiones a la Directiva (GM)</div>' +
+        '<div class="flex gap-8 items-center flex-wrap mb-8"><label for="office-scout-need" class="muted" style="font-size:12px">Posición refuerzo:</label>' +
+        '<select id="office-scout-need" class="select" style="width:auto;min-height:44px"><option value="any">Cualquiera</option><option value="PG">PG</option><option value="SG">SG</option><option value="SF">SF</option><option value="PF">PF</option><option value="C">C</option></select></div>' +
+        '<div class="office-actions">' +
+        '<button class="btn office-btn" data-pet-target="gm" data-office-pet="club_direction" type="button">Rumbo del club</button>' +
+        '<button class="btn office-btn" data-pet-target="gm" data-office-pet="reinforcement" type="button">Pedir refuerzo</button>' +
+        '<button class="btn office-btn" data-pet-target="gm" data-office-pet="mediation" type="button">Mediación</button>' +
+        '<button class="btn btn-danger office-btn" data-pet-target="gm" data-office-pet="trade_request" type="button">Pedir traspaso</button>' +
+        '</div></div>');
+
+      html.push('<div class="card"><div class="card-title">Reclamo Formal de Derechos (Grievance)</div>');
+      if (!openGrvs.length) {
+        html.push('<p class="muted" style="font-size:12px">Solo se habilita ante una causal verificable (promesa incumplida, sanción injusta, exposición médica o trato hostil) dentro de 30 días.</p>' +
+          '<button class="btn office-btn" type="button" disabled>Reclamo Formal (sin causal activa)</button>');
+      } else {
+        var dayNow = (CD.state.season && CD.state.season.dayIndex) || 0;
+        for (var gi = 0; gi < openGrvs.length; gi++) {
+          var gc = openGrvs[gi];
+          var daysLeft = Math.max(0, gc.expiresDay - dayNow);
+          var needsTalk = !gc.talkedToCoach && gc.cause !== "medical_exposure";
+          html.push('<div class="office-card">' +
+            '<div class="flex justify-between items-center flex-wrap gap-8"><strong>' + esc(gc.title) + '</strong><span class="pill pill-accent">' + daysLeft + 'd restantes</span></div>' +
+            '<div class="muted" style="font-size:12px">' + esc(gc.detail) + '</div>' +
+            '<div class="office-actions">' +
+            (needsTalk ? '<button class="btn office-btn" data-office-talk-coach="1" type="button">Hablar con el DT primero</button>' : '') +
+            '<button class="btn btn-danger office-btn" data-grv-file="' + esc(gc.id) + '" type="button"' + (needsTalk ? ' disabled' : '') + '>Presentar Reclamo Formal</button>' +
+            '</div></div>');
+        }
+      }
+      html.push('</div>');
+    } else {
+      html.push('<div class="card"><div class="card-title">Mercado Orgánico (3 puertas · sin superequipos forzados)</div>' +
+        '<p class="muted" style="font-size:12px">Un traspaso solo ocurre si coinciden: (1) encaje y espacio bajo 2.º apron del comprador, (2) disposición del club vendedor, y (3) disposición del jugador / cláusula no-trade.</p></div>');
+      if (os.activeScouts && os.activeScouts.length) {
+        html.push('<div class="card"><div class="card-title">Búsquedas reales de la Directiva</div>');
+        for (var si = 0; si < os.activeScouts.length; si++) {
+          var sc = os.activeScouts[si];
+          html.push('<div class="office-hist-row"><strong>' + esc(sc.name) + '</strong> (' + esc(sc.teamId) + ' · ' + sc.pos + ' · OVR ' + sc.ovr + ')</div>');
+        }
+        html.push('</div>');
+      }
+      html.push('<div class="card"><div class="card-title">Registro de decisiones de mercado</div>');
+      if (!os.marketLog.length) html.push('<p class="muted" style="font-size:12px">Aún no hay movimientos o bloqueos registrados esta temporada.</p>');
+      else {
+        for (var li = 0; li < os.marketLog.length; li++) {
+          html.push('<div class="office-hist-row">' + esc(os.marketLog[li]) + '</div>');
+        }
+      }
+      html.push('</div>');
+
+      if (M) {
+        var allP = CD.getAllPlayers();
+        var stMap = (CD.state.season && CD.state.season.standings) || {};
+        var tops = allP.filter(function (p) { return p.teamId && p.teamId !== "FA" && (p.ovr || 0) >= 84; })
+          .sort(function (a, b) { return (b.ovr || 0) - (a.ovr || 0); }).slice(0, 8);
+        html.push('<div class="card table-wrap"><div class="card-title">Estado de estrellas en el mercado</div>' +
+          '<table><thead><tr><th>Jugador</th><th>Eq.</th><th class="num">OVR</th><th>Estado</th></tr></thead><tbody>');
+        for (var ti = 0; ti < tops.length; ti++) {
+          var tp = tops[ti];
+          var tc = M.teamContext(tp.teamId, allP, stMap);
+          var tml = M.marketLabel(tp, tc);
+          html.push('<tr><td>' + esc(tp.name) + (tml.noTrade ? ' <span class="pill">NTC</span>' : '') + '</td>' +
+            '<td>' + esc(tp.teamId) + '</td><td class="num">' + tp.ovr + '</td>' +
+            '<td><span class="pill office-tag-' + tml.id + '">' + esc(tml.label) + '</span></td></tr>');
+        }
+        html.push('</tbody></table></div>');
+      }
+    }
+
+    if (os.history.length) {
+      html.push('<div class="card"><div class="card-title">Historial reciente de Oficina</div>');
+      for (var hi = 0; hi < Math.min(6, os.history.length); hi++) {
+        html.push('<div class="office-hist-row">S' + os.history[hi].week + ': ' + esc(os.history[hi].text) + '</div>');
+      }
+      html.push('</div>');
+    }
+  }
+
   window.CD.ui.showTutorialModal = showTutorialModal;
+  window.CD.ui.renderOfficePanel = renderOfficePanel;
   window.CD.ui.switchHubTab = switchHubTab;
   window.CD.ui.renderRelationsPanel = renderRelationsPanel;
   window.CD.ui.renderTrainingPanel = renderTrainingPanel;

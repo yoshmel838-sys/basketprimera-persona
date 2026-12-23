@@ -114,8 +114,8 @@ CD.market.freeAgency = (function () {
       tradeEligible = "2027-06-30";
     } else {
       var mktSal = C.getMarketSalary(p);
-      // Si el equipo está sobre el tope, solo permite excepción de mínimo (<= $2.5M)
-      if (capSt.overCap && mktSal > 2.5) {
+      // Sobre 2.º apron o sobre el tope: solo permite excepción de mínimo (<= $2.5M)
+      if ((capSt.overSecondApron || capSt.overCap) && mktSal > 2.5) {
         sal = 2.5;
       } else if (!capSt.overCap && mktSal > capSt.capSpace) {
         sal = Math.max(2.0, capSt.capSpace);

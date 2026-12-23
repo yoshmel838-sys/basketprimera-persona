@@ -552,49 +552,14 @@ CD.engine.franchise = (function () {
     return { year: year, count: drafted.length, drafted: drafted, refilled: refilled };
   }
 
-  // --- Trade Deadline IA (~día 113 de 174) ---
+  // --- Trade Deadline IA (~día 113 de 174): orgánico por 3 puertas (comprador + vendedor + jugador/NTC) ---
   function runTradeDeadline(leagueTeams, season, playersList, userPid) {
-    if (!season || season.tradeDeadlineDone) return { done: 0, trades: [] };
+    if (!season || season.tradeDeadlineDone) return { done: 0, trades: [], blocked: [] };
     season.tradeDeadlineDone = true;
-    var tradesTarget = CD.rng.int(2, 5);
-    var trades = [];
-    var pool = playersList || CD.getAllPlayers();
-    var teamIds = leagueTeams.map(function (t) { return t.id; });
-
-    for (var attempt = 0; attempt < 25 && trades.length < tradesTarget; attempt++) {
-      var tA = CD.rng.pick(teamIds);
-      var tB = CD.rng.pick(teamIds);
-      if (!tA || !tB || tA === tB) continue;
-      var rA = pool.filter(function (p) { return p.teamId === tA && p.id !== userPid && p.ovr >= 68 && p.ovr <= 84; });
-      var rB = pool.filter(function (p) { return p.teamId === tB && p.id !== userPid && p.ovr >= 68 && p.ovr <= 84; });
-      if (rA.length <= MIN_ROSTER || rB.length <= MIN_ROSTER) continue;
-      var pA = CD.rng.pick(rA);
-      var pB = CD.rng.pick(rB);
-      var sA = (pA.contract && pA.contract.salaryAnnual) || getSalaryTierBase(pA.ovr).mid;
-      var sB = (pB.contract && pB.contract.salaryAnnual) || getSalaryTierBase(pB.ovr).mid;
-      if (Math.abs(sA - sB) <= Math.max(sA, sB) * 0.25 + 5000000) {
-        pA.teamId = tB;
-        pB.teamId = tA;
-        if (!playersList && CD.market && CD.market.contracts && CD.market.contracts.updatePlayerRecord) {
-          CD.market.contracts.updatePlayerRecord(pA.id, { teamId: tB });
-          CD.market.contracts.updatePlayerRecord(pB.id, { teamId: tA });
-        }
-        trades.push({ teamA: tA, outA: pA.name, teamB: tB, outB: pB.name });
-      }
+    if (CD.market && CD.market.organic && typeof CD.market.organic.runOrganicDeadline === "function") {
+      return CD.market.organic.runOrganicDeadline(leagueTeams, season, playersList, userPid);
     }
-    if (season.recentNews && trades.length) {
-      season.recentNews.unshift({ date: season.date, text: "Trade Deadline: " + trades.length + " traspaso(s) cerrados en la liga." });
-    }
-    if (CD.state && CD.state.career && CD.career && CD.career.tactics && trades.length) {
-      for (var ti = 0; ti < Math.min(3, trades.length); ti++) {
-        CD.career.tactics.pushLeagueFeed(CD.state.career, {
-          date: season.date,
-          tag: "Traspaso",
-          text: trades[ti].teamA + " (" + trades[ti].outA + ") ↔ " + trades[ti].teamB + " (" + trades[ti].outB + ")."
-        });
-      }
-    }
-    return { done: trades.length, trades: trades };
+    return { done: 0, trades: [], blocked: [] };
   }
 
   // --- Historial compacto y poda de localStorage ---

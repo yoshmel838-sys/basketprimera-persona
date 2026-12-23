@@ -1,7 +1,7 @@
 window.CD = window.CD || {};
 
 CD.state = {
-  saveVersion: 13,
+  saveVersion: 14,
   activeSlot: null,
   currentScreen: "home",
   career: null,
@@ -232,5 +232,18 @@ CD.initFreshCareer = function (baseCareer) {
   c.prevPlayedDay = null;
   c.style = { jerseyNumber: 23, headband: false, armSleeve: "none" };
   c.editedInSandbox = false;
+  // Pack Vestuario (v14): Autoridad del DT, Oficina (DT/Directiva), Promesas, Reclamos Formales y Dirección del Club
+  c.coachProfiles = {};
+  c.coachDirectives = [];
+  c.disciplineStrikes = 0;
+  c.promises = [];
+  c.grievanceCases = [];
+  c.clubDirection = {};
+  c.officeState = {
+    lastDirectiveWeek: 0, lastPetitionDay: {}, lastGrievanceDay: -99,
+    suspendedGames: 0, minutesPenalty: null, activeRoleAssignment: null,
+    positionOverride: null, pendingProveIt: null, lowMinutesHighGradeStreak: 0,
+    talkedCoachDay: -99, activeScouts: [], marketLog: [], tradeRequest: null, history: []
+  };
   return c;
 };

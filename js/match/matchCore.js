@@ -198,6 +198,7 @@ CD.match.core = (function () {
       seasonGameId: seasonGameId || null,
       _seasonRecorded: false,
       isCareerUserGame: !!isCareerUser,
+      officeMods: (isCareerUser && CD.career && CD.career.coachOffice && CD.career.coachOffice.getMatchModifiers) ? CD.career.coachOffice.getMatchModifiers() : { posOverride: null, roleLabel: null, minDelta: 0, suspended: false },
       scoutingBonus: prepMods.scoutingBonus || 0,
       overloadSpeedPenalty: prepMods.speedPenalty || 0,
       overloadActive: !!prepMods.overloaded,
@@ -1252,8 +1253,8 @@ CD.match.core = (function () {
     });
     pMake = CD.engine.ratings.clamp(pMake + shotBonus, 0.05, 0.96);
 
-    var foulBase = zone === "rim" ? 0.14 : (zone === "mid" ? 0.08 : 0.03);
-    var foulContact = (play.id === "draw_foul" ? 0.12 : (zone === "rim" ? 0.06 : 0.01));
+    var foulBase = zone === "three" ? 0.015 : (zone === "mid" ? 0.035 : 0.100);
+    var foulContact = (play.id === "draw_foul" ? 0.030 : (zone === "rim" ? 0.030 : (zone === "mid" ? 0.025 : 0.020)));
     var drawFoulAttr = (shooter.attr && Number.isFinite(Number(shooter.attr.drawFoul))) ? Number(shooter.attr.drawFoul) : 70;
     var pFoul = CD.engine.ratings.clamp(calcFoulChanceForPlay(defender, "away", foulBase, foulContact, false) + ((drawFoulAttr - 70) * 0.0012), 0.01, 0.48);
     var fouledOnShot = CD.rng.chance(pFoul);
@@ -1379,7 +1380,8 @@ CD.match.core = (function () {
 
     if (playId === "def_steal" || playId === "def_deny" || playId === "def_press") {
       var userStealEff = Math.min(99, (user.attr.steal || 68) + getTakeoverAttrBonus(user, "steal", "home"));
-      var pSteal = CD.engine.ratings.stealProb(userStealEff, shooter.attr.handle || 72, tRes ? tRes.t : 0.5);
+      var stealSituation = (g.doubleDynamic || g.playIsRead) ? "risk" : ((shooter.attr.handle || 72) >= 82 || (shooter.attr.iq || 70) >= 82 ? "protected" : "neutral");
+      var pSteal = CD.engine.ratings.stealProb(userStealEff, shooter.attr.handle || 72, tRes ? tRes.t : 0.5, g.difficulty, stealSituation, g.energy[user.id]);
       if (CD.rng.chance(pSteal)) {
         g.box[user.id].stl++;
         g.box[shooter.id].tov++;
@@ -1393,8 +1395,9 @@ CD.match.core = (function () {
         if (!g.finished) switchPossession();
         return;
       }
-      var fExtra = CD.engine.ratings.fatigueFoulExtra(g.energy[user.id]);
-      if (CD.rng.chance(0.14 + fExtra + 0.18 * (1 - (tRes ? tRes.t : 0.5)))) {
+      var timingT = tRes ? tRes.t : 0.5;
+      var badReach = timingT < 0.35;
+      if (badReach && CD.rng.chance(CD.engine.ratings.clamp(0.25 + (g.energy[user.id] < 35 ? 0.05 : 0), 0.25, 0.35))) {
         g.deadBall = true;
         recordPersonalFoul(user, "home", false);
         if (isTeamInBonus("home")) {
@@ -1407,6 +1410,8 @@ CD.match.core = (function () {
           addLog("Falta en el suelo de " + user.name + " (reloj: " + g.shotClock + "s).", "bad");
           return;
         }
+      } else if (badReach) {
+        addLog(user.name + " llega tarde: el rival le supera (" + (CD.rng.next() < 0.70 ? "blown by" : "desvío") + ").", "bad");
       }
     }
 
@@ -1447,8 +1452,8 @@ CD.match.core = (function () {
     });
     pMake = CD.engine.ratings.clamp(pMake + ((awayBoost && awayBoost.shotBonus) || 0), 0.05, 0.96);
 
-    var foulBase = zone === "rim" ? 0.19 : (zone === "mid" ? 0.12 : 0.07);
-    var pFoul = calcFoulChanceForPlay(user, "home", foulBase, zone === "rim" ? 0.05 : 0.02, false);
+    var foulBase = zone === "three" ? 0.015 : (zone === "mid" ? 0.035 : 0.100);
+    var pFoul = calcFoulChanceForPlay(user, "home", foulBase, zone === "rim" ? 0.030 : (zone === "mid" ? 0.025 : 0.020), false);
     var made = CD.rng.chance(pMake);
     if (CD.rng.chance(pFoul)) {
       g.deadBall = true;
@@ -1534,8 +1539,8 @@ CD.match.core = (function () {
       });
       pMake = CD.engine.ratings.clamp(pMake + ((homeBoost && homeBoost.shotBonus) || 0), 0.05, 0.96);
 
-      var foulBase = zone === "rim" ? 0.19 : (zone === "mid" ? 0.12 : 0.07);
-      var pFoul = calcFoulChanceForPlay(def, "away", foulBase, zone === "rim" ? 0.05 : 0.02, false);
+      var foulBase = zone === "three" ? 0.015 : (zone === "mid" ? 0.035 : 0.100);
+      var pFoul = calcFoulChanceForPlay(def, "away", foulBase, zone === "rim" ? 0.030 : (zone === "mid" ? 0.025 : 0.020), false);
       var made = CD.rng.chance(pMake);
       if (CD.rng.chance(pFoul)) {
         g.deadBall = true;

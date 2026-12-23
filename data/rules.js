@@ -149,9 +149,14 @@ CD.data.rules = {
     three: 0.35
   },
   timing: {
-    greenBase: 0.06,
-    greenMin: 0.02,
-    greenMax: 0.18,
+    greenBase: 0.070,
+    goodExtra: 0.140,
+    greenMin: 0.025,
+    greenMax: 0.120,
+    goodMax: 0.300,
+    assistGoodMax: 0.340,
+    stealBase: { rookie: 0.055, pro: 0.040, star: 0.030, hof: 0.022 },
+    stealGoodCaps: { rookie: 0.160, pro: 0.125, star: 0.100, hof: 0.080 },
     falloffWidth: 0.25,
     greenBonus: 0.20,
     missPenalty: 0.12,

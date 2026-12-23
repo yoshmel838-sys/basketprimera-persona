@@ -689,6 +689,9 @@ CD.engine.season = (function () {
         if (CD.career.rumors && typeof CD.career.rumors.onWeekAdvanced === "function") {
           CD.career.rumors.onWeekAdvanced(syncRes.weekNumber);
         }
+        if (CD.career.coachOffice && typeof CD.career.coachOffice.onWeekAdvanced === "function") {
+          CD.career.coachOffice.onWeekAdvanced(syncRes.weekNumber, season);
+        }
         if (CD.market && CD.market.trades && typeof CD.market.trades.runAiWeek === "function") {
           CD.market.trades.runAiWeek(syncRes.weekNumber);
         }
@@ -894,6 +897,9 @@ CD.engine.season = (function () {
     }
     if (CD.career && CD.career.rivalries && typeof CD.career.rivalries.applyOffseasonCooldown === "function") {
       CD.career.rivalries.applyOffseasonCooldown(next.number);
+    }
+    if (CD.career && CD.career.coachOffice && typeof CD.career.coachOffice.onOffseason === "function") {
+      CD.career.coachOffice.onOffseason(cur, next);
     }
     if (CD.market && CD.market.contracts && typeof CD.market.contracts.checkUserOptionForNewSeason === "function") {
       CD.market.contracts.checkUserOptionForNewSeason();

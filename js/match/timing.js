@@ -10,6 +10,7 @@ CD.match.timing = (function () {
   var lastTs = 0;
   var center = 0.5;
   var greenWidth = 0.10;
+  var goodWidth = 0.21;
   var onStopCb = null;
   var cursorEl = null;
 
@@ -17,6 +18,7 @@ CD.match.timing = (function () {
     stop();
     center = 0.5;
     greenWidth = opts.greenWidth || 0.10;
+    goodWidth = opts.goodWidth || greenWidth + 0.14;
     var userSpeed = (CD.state.settings && CD.state.settings.timingSpeed) || 1.0;
     speed = (opts.baseSpeed || 1.15) * userSpeed;
     cursor = 0.04;
@@ -29,6 +31,10 @@ CD.match.timing = (function () {
     if (opts.greenEl) {
       opts.greenEl.style.left = ((center - greenWidth / 2) * 100) + "%";
       opts.greenEl.style.width = (greenWidth * 100) + "%";
+    }
+    if (opts.goodEl) {
+      opts.goodEl.style.left = ((center - goodWidth / 2) * 100) + "%";
+      opts.goodEl.style.width = (goodWidth * 100) + "%";
     }
     if (cursorEl) cursorEl.style.left = (cursor * 100) + "%";
 
@@ -63,6 +69,8 @@ CD.match.timing = (function () {
     rafId = null;
     var res = CD.engine.ratings.timingQuality(cursor, center, greenWidth);
     res.cursor = cursor;
+    res.good = !res.green && Math.abs(cursor - center) <= goodWidth / 2;
+    res.quality = res.green ? "green" : (res.good ? "good" : (Math.abs(cursor - center) <= goodWidth ? "regular" : "bad"));
     if (CD.state.settings && CD.state.settings.timingAssist && res.error <= greenWidth * 0.85) {
       res.green = true;
       res.t = 1;

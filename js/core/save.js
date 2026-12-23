@@ -4,7 +4,7 @@ CD.save = (function () {
   var PREFIX = "court_destiny_slot_";
   var BACKUP_KEY = "court_destiny_backup_last";
   var MAX_IMPORT_BYTES = 4 * 1024 * 1024;
-  var VERSION = 13;
+  var VERSION = 14;
 
   function key(slot) {
     return PREFIX + slot;
@@ -110,6 +110,15 @@ CD.save = (function () {
       }
       for (var oi = 0; oi < ovCustom.length; oi++) {
         if (ovCustom[oi] && ovCustom[oi].attr) ovCustom[oi].attr = ens32(ovCustom[oi].attr, true);
+      }
+    }
+    var ensTraits = CD.market && CD.market.organic && CD.market.organic.ensureTraits;
+    if (ensTraits) {
+      for (var ok2 in ovPlayers) {
+        if (Object.prototype.hasOwnProperty.call(ovPlayers, ok2) && ovPlayers[ok2] && ovPlayers[ok2].id) ensTraits(ovPlayers[ok2]);
+      }
+      for (var oi2 = 0; oi2 < ovCustom.length; oi2++) {
+        if (ovCustom[oi2] && ovCustom[oi2].id) ensTraits(ovCustom[oi2]);
       }
     }
     data.overrides = {
@@ -252,6 +261,23 @@ CD.save = (function () {
       };
       // v12 -> v13 (Pack Editor Ampliado): flag informativo Sandbox + derivación de 9 sub-atributos
       c.editedInSandbox = !!c.editedInSandbox;
+      // v13 -> v14 (Pack Vestuario): DT, directivas, promesas, reclamos formales, dirección del club
+      c.coachProfiles = ensureObject(c.coachProfiles, {});
+      c.coachDirectives = ensureArray(c.coachDirectives).slice(0, 24);
+      c.disciplineStrikes = clampInt(c.disciplineStrikes, 0, 99);
+      c.promises = ensureArray(c.promises).slice(0, 15);
+      c.grievanceCases = ensureArray(c.grievanceCases).slice(0, 12);
+      c.clubDirection = ensureObject(c.clubDirection, {});
+      c.officeState = Object.assign({
+        lastDirectiveWeek: 0, lastPetitionDay: {}, lastGrievanceDay: -99,
+        suspendedGames: 0, minutesPenalty: null, activeRoleAssignment: null,
+        positionOverride: null, pendingProveIt: null, lowMinutesHighGradeStreak: 0,
+        talkedCoachDay: -99, activeScouts: [], marketLog: [], tradeRequest: null, history: []
+      }, ensureObject(c.officeState, {}));
+      if (!Array.isArray(c.officeState.activeScouts)) c.officeState.activeScouts = [];
+      if (!Array.isArray(c.officeState.marketLog)) c.officeState.marketLog = [];
+      if (!Array.isArray(c.officeState.history)) c.officeState.history = [];
+      if (!c.officeState.lastPetitionDay || typeof c.officeState.lastPetitionDay !== "object") c.officeState.lastPetitionDay = {};
 
       data.career = c;
     }

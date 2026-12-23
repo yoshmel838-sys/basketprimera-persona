@@ -489,6 +489,10 @@ CD.career.training = (function () {
     tr.log.unshift(entry);
     if (tr.log.length > 25) tr.log.pop();
 
+    if (CD.career && CD.career.coachOffice && typeof CD.career.coachOffice.onTrainingActivity === "function") {
+      CD.career.coachOffice.onTrainingActivity(act.id);
+    }
+
     if (!options.skipSave && CD.state.activeSlot) {
       try { CD.save.write(CD.state.activeSlot); } catch (e) {}
     }

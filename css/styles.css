@@ -433,6 +433,51 @@ td.num, th.num {
   padding: 8px;
   margin-bottom: 12px;
 }
+
+.sticky-header-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: minmax(70px, 1fr) minmax(150px, 1.35fr) minmax(70px, 1fr);
+  align-items: center;
+  min-height: 68px;
+  padding: 6px 8px;
+  margin: 0 -8px 8px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 4px 14px rgba(0,0,0,.24);
+}
+.sticky-header-bar .sb-team { display:flex; align-items:center; justify-content:center; gap:6px; }
+.sb-clock-center { text-align:center; line-height:1.05; }
+.sb-clock-center .qtr { font-size:18px; font-weight:900; }
+.shot-clock-badge { margin-top:3px; color:var(--accent); font-size:12px; font-weight:800; }
+.shot-clock-danger { color:#e5484d; }
+.micro-status-line { margin-top:3px; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.defense-primary-actions { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:8px; }
+.defense-primary-actions .btn { min-height:44px; }
+.minigames-slot:empty { display:none; }
+.mg-shell { padding:8px; border:1px solid var(--border); border-radius:12px; background:var(--surface-2); animation:mg-in 180ms ease-out both; }
+.mg-title { font-size:13px; font-weight:800; margin-bottom:8px; }
+.mg-body { display:flex; gap:8px; justify-content:center; align-items:center; min-height:48px; }
+.mg-choice { min-width:44px; min-height:44px; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--text); }
+.mg-hint { box-shadow:0 0 0 2px var(--accent); }
+.mg-ring { width:48px; height:48px; border-radius:50%; border:3px solid var(--accent); display:grid; place-items:center; font-size:8px; }
+@keyframes mg-in { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion:reduce) { .mg-shell { animation:none; } }
+
+@media (max-width: 430px) {
+  .sticky-header-bar { grid-template-columns:64px 1fr 64px; min-height:64px; padding:4px 3px; }
+  .sticky-header-bar .badge-team { width:34px; height:34px; font-size:11px; }
+  .sticky-header-bar .sb-score { font-size:20px; }
+  .sb-clock-center .qtr { font-size:14px; }
+  .micro-status-line { font-size:9px; }
+  .court-wrap { max-height:none; }
+  .court-svg, #court-canvas { max-height:220px; }
+  #match-actions { padding:8px; }
+  .action-grid .btn { min-height:44px; }
+}
+
 .court-svg {
   width: 100%;
   height: auto;
@@ -475,11 +520,23 @@ td.num, th.num {
   overflow: hidden;
   margin-bottom: 12px;
 }
+.timing-good {
+  position:absolute;
+  top:0;
+  bottom:0;
+  background:rgba(245,197,24,.42);
+}
 .timing-green {
   position: absolute;
   top: 0;
   bottom: 0;
   background: rgba(46, 194, 126, 0.85);
+}
+.timing-panel.defensive-timing .timing-track {
+  width:84%;
+  min-height:48px;
+  margin-left:auto;
+  margin-right:auto;
 }
 .timing-center-line {
   position: absolute;
@@ -1487,4 +1544,57 @@ textarea:focus-visible {
   min-width: 44px;
   min-height: 44px;
   padding: 4px 8px;
+}
+
+/* Pack Vestuario: Oficina (DT, Directiva, Reclamo Formal, Mercado Orgánico) */
+.office-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.office-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.office-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.office-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+.office-alert {
+  border-color: rgba(249, 160, 27, 0.55);
+}
+.office-hist-row {
+  font-size: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  overflow-wrap: anywhere;
+}
+.office-tag-untouchable {
+  border-color: #e5484d;
+  color: #fca5a5;
+}
+.office-tag-wants_out {
+  border-color: #f59e0b;
+  color: #fcd34d;
+}
+.office-tag-for_sale {
+  border-color: #2ec27e;
+  color: #86efac;
+}
+.office-tag-negotiable {
+  border-color: #64748b;
+  color: #cbd5e1;
 }

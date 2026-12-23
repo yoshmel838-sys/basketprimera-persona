@@ -328,7 +328,7 @@ CD.match.tactical = (function () {
     ].join("");
   }
 
-  function startTiming(label, greenWidth, onDone, isClutch) {
+  function startTiming(label, greenWidth, onDone, isClutch, baseSpeed, goodWidth) {
     awaitingTiming = true;
     var panel = document.getElementById("timing-panel");
     var lbl = document.getElementById("timing-label");
@@ -345,7 +345,10 @@ CD.match.tactical = (function () {
 
     CD.match.timing.start({
       greenWidth: greenWidth,
+      goodWidth: goodWidth || greenWidth + 0.14,
+      baseSpeed: baseSpeed || 1.15,
       greenEl: document.getElementById("timing-green"),
+      goodEl: document.getElementById("timing-good"),
       cursorEl: document.getElementById("timing-cursor"),
       onComplete: function (res) {
         awaitingTiming = false;
@@ -482,16 +485,16 @@ CD.match.tactical = (function () {
     var homeBonus = CD.match.core.isTeamInBonus("home");
     var awayBonus = CD.match.core.isTeamInBonus("away");
     var html = [];
-    // Marcador
-    html.push('<div class="scoreboard">');
-    html.push('<div class="sb-team home"><div class="badge-team" style="background:' + g.homeTeam.colors.primary + '">' + g.homeTeam.id + '</div>' +
-      '<div><div style="font-size:12px" class="muted">' + g.homeTeam.name + ' · F:' + g.teamFouls.home + '/' + bonusLim + ' · TO:' + g.timeouts.home +
-      (homeBonus ? ' <span class="pill pill-bonus">BONUS</span>' : '') + '</div><div class="sb-score">' + g.score.home + '</div></div></div>');
-    html.push('<div class="sb-clock"><div class="qtr">' + (g.quarter > 4 ? "TE" + (g.quarter - 4) : "Q" + g.quarter) + '</div><div class="time">' + CD.match.core.formatClock(g.timeLeft) + '</div><div class="shot-clock">24s: ' + g.shotClock + '</div></div>');
-    html.push('<div class="sb-team away"><div><div style="font-size:12px" class="muted">' +
-      (awayBonus ? '<span class="pill pill-bonus">BONUS</span> ' : '') +
-      g.awayTeam.name + ' · F:' + g.teamFouls.away + '/' + bonusLim + ' · TO:' + g.timeouts.away + '</div><div class="sb-score">' + g.score.away + '</div></div>' +
-      '<div class="badge-team" style="background:' + g.awayTeam.colors.primary + '">' + g.awayTeam.id + '</div></div></div>');
+    // Barra Superior Fija (Sticky Header) compacta y limpia (Nivel 1)
+    html.push('<div class="sticky-header-bar">' +
+      '<div class="sb-team home"><div class="badge-team" style="background:' + g.homeTeam.colors.primary + '">' + g.homeTeam.id + '</div>' +
+      '<div><div class="sb-score">' + g.score.home + '</div></div></div>' +
+      '<div class="sb-clock-center"><div class="qtr">' + (g.quarter > 4 ? "TE" + (g.quarter - 4) : "Q" + g.quarter) + ' · ' + CD.match.core.formatClock(g.timeLeft) + '</div>' +
+      '<div class="shot-clock-badge ' + (g.shotClock <= 5 ? "shot-clock-danger" : "") + '">' + (g.shotClock <= 14 ? "14" : "24") + 's: <strong>' + g.shotClock + '</strong>s</div>' +
+      '<div class="micro-status-line">F ' + g.teamFouls.home + '/' + bonusLim + (homeBonus ? ' · BONUS' : '') + ' · TO ' + g.timeouts.home + ' | F ' + g.teamFouls.away + '/' + bonusLim + (awayBonus ? ' · BONUS' : '') + ' · TO ' + g.timeouts.away + '</div></div>' +
+      '<div class="sb-team away"><div><div class="sb-score">' + g.score.away + '</div></div>' +
+      '<div class="badge-team" style="background:' + g.awayTeam.colors.primary + '">' + g.awayTeam.id + '</div></div>' +
+      '</div>');
 
     var repClipsCount = (CD.ui && CD.ui.replay && CD.ui.replay.getClips) ? CD.ui.replay.getClips().length : 0;
     showGradeToastIfNew(g);
@@ -576,9 +579,10 @@ CD.match.tactical = (function () {
     // Panel de timing
     html.push('<div id="timing-panel" class="timing-panel hidden">' +
       '<div id="timing-label" class="timing-label">Timing</div>' +
-      '<div class="timing-track"><div id="timing-green" class="timing-green"></div><div class="timing-center-line"></div><div id="timing-cursor" class="timing-cursor"></div></div>' +
+      '<div class="timing-track"><div id="timing-good" class="timing-good"></div><div id="timing-green" class="timing-green"></div><div class="timing-center-line"></div><div id="timing-cursor" class="timing-cursor"></div></div>' +
       '<button id="timing-stop-btn" class="btn btn-primary btn-lg btn-block" type="button">¡DETENER! (Espacio)</button>' +
       '<div id="timing-result" class="timing-result muted"></div></div>');
+    html.push('<div id="minigames-slot" class="minigames-slot"></div>');
 
     if (g.finished) {
       if (lastFinishedBeepGame !== g) {
@@ -630,6 +634,9 @@ CD.match.tactical = (function () {
           // El ajuste de serie solo dura 1 partido
           CD.state.career.seriesAdjustment = null;
         }
+        if (g.isCareerUserGame && CD.career && CD.career.coachOffice && CD.career.coachOffice.onPostGame) {
+          CD.career.coachOffice.onPostGame(g);
+        }
         if (!recordedInSeason && CD.state.career) {
           if (g.winner === "home") CD.state.career.wins = (CD.state.career.wins || 0) + 1;
           else CD.state.career.losses = (CD.state.career.losses || 0) + 1;
@@ -646,6 +653,9 @@ CD.match.tactical = (function () {
           : '') +
         (g._gradeRewardSummary
           ? '<p class="mb-8" style="font-size:13px">📋 Nota Compañero: <strong>' + g._gradeRewardSummary.letter + '</strong> (' + g._gradeRewardSummary.score + '/100) · +' + g._gradeRewardSummary.xp + ' XP (×' + g._gradeRewardSummary.xpMult.toFixed(2) + ')</p>'
+          : '') +
+        (g._officeNotes && g._officeNotes.length
+          ? '<p class="mb-8" style="font-size:12px;color:#fbbf24">🏢 ' + (CD.ui.escapeHtml ? CD.ui.escapeHtml(g._officeNotes.join(" · ")) : g._officeNotes.join(" · ")) + '</p>'
           : '') +
         (g._rivalryResult
           ? '<p class="muted mb-8" style="font-size:12px">' + g._rivalryResult.band.icon + ' Rivalidad vs ' + g._rivalryResult.record.name + ': calor ' + g._rivalryResult.newHeat + '/100 (+' + g._rivalryResult.delta + ' · ' + g._rivalryResult.band.label + ')</p>'
@@ -728,6 +738,13 @@ CD.match.tactical = (function () {
       if (activeTab === "manage") {
         html.push(renderManagePanel(g));
       } else {
+        if (activeTab === "defense" && g.possession === "away") {
+          html.push('<div class="defense-primary-actions">' +
+            '<button id="btn-defend-solid" class="btn btn-success" type="button">Defender sólido</button>' +
+            '<button id="btn-steal-attempt" class="btn btn-primary" type="button">Intentar robo</button>' +
+            '<button id="btn-minigame" class="btn">Microjuego</button>' +
+            '</div>');
+        }
         var list = CD.data.plays.filter(function (p) { return p.category === activeTab; });
         html.push('<div class="action-grid">');
         for (var i = 0; i < list.length; i++) {
@@ -806,12 +823,36 @@ CD.match.tactical = (function () {
             render();
             return;
           }
-          startTiming("Timing Defensivo", 0.11, function (res) {
+          var defenderAttr = (user && user.attr && user.attr.steal) || 68;
+          var stealWindows = CD.engine.ratings.stealWindows(defenderAttr, 72, g.difficulty, "neutral", g.energy[user.id], !!(CD.state.settings && CD.state.settings.timingAssist));
+          startTiming("Timing Defensivo (" + diffCfg.label + ")", stealWindows.green, function (res) {
             CD.match.core.resolveUserDefensePlay(pid, res);
-          });
+          }, false, g.difficulty === "hof" ? 1.20 : (g.difficulty === "star" ? 1.18 : 1.15), stealWindows.good);
         }
       });
     }
+    var solidBtn = document.getElementById("btn-defend-solid");
+    if (solidBtn) solidBtn.addEventListener("click", function () {
+      CD.match.core.resolveUserDefensePlay("def_man", { t: 0.72, green: false, error: 0.05 });
+      render();
+    });
+    var stealBtn = document.getElementById("btn-steal-attempt");
+    if (stealBtn) stealBtn.addEventListener("click", function () {
+      var u = CD.match.core.getPlayerById(g.userPlayerId);
+      var stealWindows = CD.engine.ratings.stealWindows((u.attr && u.attr.steal) || 68, 72, g.difficulty, "neutral", g.energy[u.id], !!(CD.state.settings && CD.state.settings.timingAssist));
+      startTiming("Intentar robo (" + diffCfg.label + ")", stealWindows.green, function (res) {
+        CD.match.core.resolveUserDefensePlay("def_steal", res);
+      }, false, g.difficulty === "hof" ? 1.20 : (g.difficulty === "star" ? 1.18 : 1.15), stealWindows.good);
+    });
+    var miniBtn = document.getElementById("btn-minigame");
+    if (miniBtn) miniBtn.addEventListener("click", function () {
+      var slot = document.getElementById("minigames-slot");
+      var type = CD.match.minigames.antiRepeat(null, g.recentMinigames);
+      g.recentMinigames = (g.recentMinigames || []).concat(type).slice(-2);
+      CD.match.minigames.start(slot, type, { recent: g.recentMinigames }, function (res) {
+        if (CD.ui && CD.ui.toast) CD.ui.toast(res.success ? "Minijuego ganado · +Grade" : "Minijuego perdido · -Grade");
+      });
+    });
     var readBtns = container.querySelectorAll("[data-read]");
     for (var rb = 0; rb < readBtns.length; rb++) {
       readBtns[rb].addEventListener("click", function (ev) {
@@ -834,12 +875,11 @@ CD.match.tactical = (function () {
         var aef = CD.engine.ratings.effectiveAttr(u.attr.mid || 72, g.fatigue[u.id]);
         var contest = CD.engine.ratings.contestValue(0.55, def.attr.perimeterD || 68, def.heightCm || 200, u.heightCm || 195, g.fatigue[def.id]);
         var dCfg = CD.match.ai.getDifficultyConfig(g.difficulty);
-        var w = CD.engine.ratings.greenWindowWidth(aef, contest, g.fatigue[u.id], 0, g.takeoverActive.home, dCfg.greenWidthMult);
-        if (g.takeoverActive.home) w = CD.engine.ratings.clamp(w * CD.data.rules.takeover.greenWidthMult, 0.02, 0.22);
-        if (g.overloadSpeedPenalty) w = CD.engine.ratings.clamp(w * (1 - g.overloadSpeedPenalty), 0.02, 0.22);
-        startTiming("Timing de Ejecución (" + dCfg.label + ")", w, function (res) {
+        var shotWindows = CD.engine.ratings.shotTimingWindows(aef, contest, g.fatigue[u.id], 0, g.takeoverActive.home, dCfg.greenWidthMult, !!(CD.state.settings && CD.state.settings.timingAssist));
+        if (g.overloadSpeedPenalty) shotWindows.green = CD.engine.ratings.clamp(shotWindows.green * (1 - g.overloadSpeedPenalty), 0.025, 0.120);
+        startTiming("Timing de Ejecución (" + dCfg.label + ")", shotWindows.green, function (res) {
           CD.match.core.executeUserOffense(res);
-        });
+        }, false, 1.15, shotWindows.good);
       });
     }
 
@@ -899,10 +939,12 @@ CD.match.tactical = (function () {
         var sh = CD.match.core.getPlayerById(ft.shooterId);
         var ftAttr = (sh.attr && sh.attr.ft) || 75;
         var dCfg = CD.match.ai.getDifficultyConfig(g.difficulty);
-        var w = CD.engine.ratings.clamp((0.05 + (ftAttr - 50) * 0.0014) * dCfg.greenWidthMult, 0.03, 0.16);
+        var factor = CD.engine.ratings.clamp(1 + ((ftAttr - 75) * 0.003) - (ft.clutch ? 0.12 : 0), 0.55, 1.45);
+        var w = CD.engine.ratings.clamp(0.070 * factor, 0.040, 0.110);
+        var good = CD.engine.ratings.clamp(w + 0.140, w + 0.060, 0.280);
         startTiming("Tiro libre " + ft.shotIndex + "/" + ft.total + " — " + sh.name, w, function (res) {
           CD.match.core.shootFreeThrow(res);
-        }, ft.clutch);
+        }, ft.clutch, 1.15, good);
       });
     }
     var aiFtBtn = document.getElementById("btn-ai-ft");

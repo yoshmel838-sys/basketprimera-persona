@@ -416,6 +416,10 @@ CD.market.trades = (function () {
       if (!rA.length || !rB.length) continue;
       var pA = CD.rng.pick(rA);
       var pB = CD.rng.pick(rB);
+      if (CD.market && CD.market.organic && CD.market.organic.checkProposalGates) {
+        var gateRes = CD.market.organic.checkProposalGates(tA.id, tB.id, pA, pB);
+        if (!gateRes.ok) continue;
+      }
       var prop = { teamA: tA.id, teamB: tB.id, fromAPlayers: [pA.id], fromBPlayers: [pB.id], fromAPicks: [], fromBPicks: [] };
       var ev = evaluateTrade(prop);
       if (ev.rulesOk && ev.aiAccepts) {
