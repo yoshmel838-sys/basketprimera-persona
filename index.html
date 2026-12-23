@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Court Destiny: Career Mode</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div id="error-panel" class="error-panel hidden" role="alert">
+    <div class="error-panel-header">
+      <strong>Error detectado</strong>
+      <button id="error-close-btn" class="btn btn-sm btn-ghost" type="button">Cerrar</button>
+    </div>
+    <pre id="error-panel-body"></pre>
+  </div>
+
+  <div id="app" class="app-shell">
+    <aside id="sidebar" class="sidebar hidden" aria-label="Navegación principal"></aside>
+    <main id="screen-root" class="screen-root"></main>
+    <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Navegación móvil"></nav>
+  </div>
+
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <!-- Orden obligatorio: core, data, engine, market, career, match, ui, main -->
+  <script>
+    window.CD = window.CD || {};
+    CD.showError = function (msg, source, line, col) {
+      var panel = document.getElementById("error-panel");
+      var body = document.getElementById("error-panel-body");
+      if (!panel || !body) return;
+      var text = String(msg || "Error desconocido");
+      if (source) text += "\nArchivo: " + source;
+      if (line) text += "\nLínea: " + line + (col ? ":" + col : "");
+      body.textContent = text;
+      panel.classList.remove("hidden");
+    };
+    window.onerror = function (msg, source, line, col) {
+      CD.showError(msg, source, line, col);
+      return false;
+    };
+    window.addEventListener("unhandledrejection", function (ev) {
+      CD.showError(ev.reason && ev.reason.message ? ev.reason.message : ev.reason, "Promise", 0, 0);
+    });
+  </script>
+
+  <!-- Core -->
+  <script src="js/core/rng.js"></script>
+  <script src="js/core/audio.js"></script>
+  <script src="js/core/state.js"></script>
+  <script src="js/core/save.js"></script>
+  <script src="js/core/router.js"></script>
+  <script src="js/core/validator.js"></script>
+  <script src="js/core/qaSim.js"></script>
+
+  <!-- Data -->
+  <script src="data/rules.js"></script>
+  <script src="data/teams.js"></script>
+  <script src="data/rosters2026.js"></script>
+  <script src="data/draft.js"></script>
+  <script src="data/playbook.js"></script>
+  <script src="data/events.js"></script>
+  <script src="data/commentary.js"></script>
+
+  <!-- Engine -->
+  <script src="js/engine/ratings.js"></script>
+  <script src="js/engine/stats.js"></script>
+  <script src="js/engine/sim.js"></script>
+  <script src="js/engine/awards.js"></script>
+  <script src="js/engine/season.js"></script>
+
+  <!-- Market -->
+  <script src="js/market/contracts.js"></script>
+  <script src="js/market/freeAgency.js"></script>
+  <script src="js/market/trades.js"></script>
+  <script src="js/market/draft.js"></script>
+
+  <!-- Career -->
+  <script src="js/career/injuries.js"></script>
+  <script src="js/career/relations.js"></script>
+  <script src="js/career/journal.js"></script>
+  <script src="js/career/training.js"></script>
+  <script src="js/career/events.js"></script>
+  <script src="js/career/sponsors.js"></script>
+  <script src="js/career/rumors.js"></script>
+
+  <!-- Match -->
+  <script src="js/match/timing.js"></script>
+  <script src="js/match/ai.js"></script>
+  <script src="js/match/matchCore.js"></script>
+  <script src="js/match/court3d.js"></script>
+  <script src="js/match/tactical.js"></script>
+
+  <!-- UI -->
+  <script src="js/ui/components.js"></script>
+  <script src="js/ui/screens.js"></script>
+
+  <!-- Main -->
+  <script src="js/main.js"></script>
+</body>
+</html>
